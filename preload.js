@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('desktop', {
   minimize: () => ipcRenderer.send('win:minimize'),
   maximize: () => ipcRenderer.send('win:maximize'),
   close: () => ipcRenderer.send('win:close'),
+  hide: () => ipcRenderer.send('win:hide'),
   isMaximized: () => ipcRenderer.invoke('win:is-maximized'),
   onMaxState: (cb) => ipcRenderer.on('win:max-state', (_e, v) => cb(v)),
   // 本地音乐库

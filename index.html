@@ -684,6 +684,7 @@
     <div class="tb-title">音乐集成 · 整首播放</div>
     <div class="tb-controls">
       <button class="tb-btn" id="tbMini" title="迷你播放（常驻顶层小窗）">🔹</button>
+      <button class="tb-btn" id="tbHide" title="后台播放（隐藏窗口，Ctrl+Shift+V 或点托盘恢复）">⌄</button>
       <button class="tb-btn" id="tbMin" title="最小化">—</button>
       <button class="tb-btn" id="tbMax" title="最大化">□</button>
       <button class="tb-btn close" id="tbClose" title="关闭">✕</button>
@@ -913,7 +914,12 @@
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
-  const audio = $('#audio');
+  let audio = $('#audio');
+  // 双音频元素（2026-12-06 crossfade）：audioA=初始主元素，audioB=备用元素；
+  // audio 始终指向"当前激活"元素，淡入淡出结束时交换两者引用
+  const audioA = audio;
+  const audioB = document.createElement('audio');
+  audioB.preload = 'metadata';
   const S = {
     view: 'discover',
     results: [],
@@ -952,6 +958,7 @@
     lyricOff: JSON.parse(localStorage.getItem('mh_lyroff') || '{}'),     // 每首歌词偏移秒数（2026-11-20）
     lastSyncAt: JSON.parse(localStorage.getItem('mh_sync_at') || '{}'),  // 各来源最近歌单同步时间（2026-11-20）
     notifyOn: localStorage.getItem('mh_notify') !== '0',                // 切歌系统通知开关（2026-11-20）
+    xfade: [0, 3, 6, 10].includes(+localStorage.getItem('mh_xfade')) ? +localStorage.getItem('mh_xfade') : 0,   // 淡入淡出秒数（2026-12-06）
   };
 
   async function pickLibFolder() {
@@ -969,11 +976,13 @@
   /* ---------- 标题?---------- */
   const isDesktop = typeof window.desktop !== 'undefined';
   if (isDesktop) {
+    $('#tbHide').onclick = () => window.desktop.hide();
     $('#tbMin').onclick = () => window.desktop.minimize();
     $('#tbMax').onclick = () => window.desktop.maximize();
     $('#tbClose').onclick = () => window.desktop.close();
     window.desktop.onMaxState((v) => { $('#tbMax').textContent = v ? '' : ''; });
   } else {
+    $('#tbHide').style.display = 'none';
     $('#tbMin').style.display = 'none';
     $('#tbMax').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     $('#tbClose').style.display = 'none';
@@ -992,6 +1001,31 @@
   }
 
   /* ---------- 睡眠定时（2026-11-15）--------- */
+  // 2026-11-28：倒计时定点刷新（只动滚轮数字+文案），不再每秒整视图重建
+  function updateTimerRoll() {
+    const rollC = document.getElementById('rollContainer');
+    if (!rollC || !S.timerEnd) return;
+    const descEl = document.getElementById('timerDesc');
+    const remaining = S.timerEnd - Date.now();
+    if (remaining <= 0) return;
+    const hrs = Math.floor(remaining / 3600000);
+    const mins = Math.floor((remaining % 3600000) / 60000);
+    const secs = Math.floor((remaining % 60000) / 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const timeStr = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+    let digitPos = 0;
+    for (let pos = 0; pos < timeStr.length; pos++) {
+      if (timeStr[pos] === ':') continue;
+      const idx = parseInt(timeStr[pos]);
+      const colEl = document.getElementById('rd' + digitPos);
+      if (colEl) {
+        const digitInner = colEl.querySelector('.roll-digit');
+        if (digitInner) digitInner.style.transform = `translateY(-${idx}em)`;
+      }
+      digitPos++;
+    }
+    if (descEl) descEl.textContent = `定时关闭将在 ${hrs ? hrs + '小时' + mins + '分钟' : mins + '分钟'} 后执行`;
+  }
   let _timerInterval = null;
   function startTimerCheck() {
     if (_timerInterval) clearInterval(_timerInterval);
@@ -1004,7 +1038,7 @@
         clearInterval(_timerInterval); _timerInterval = null;
         persistSession(); render();
       } else if (S.view === 'timer') {
-        render(); // 刷新倒计时显?
+        updateTimerRoll(); // 2026-11-28：定点刷新，不再每秒全量 render
       }
     }, 1000);
   }
@@ -1207,6 +1241,13 @@
       name: cur ? (cur.trackName + (cur.artistName ? ' · ' + cur.artistName : '')) : '',
       cover: cur ? coverOf(cur) : '',
       playing: cur ? !audio.paused : false,
+      mode: S.mode,
+      link: (() => {
+        const id = String((cur && (cur.trackId || cur.onlineId)) || '');
+        if (/^\d+$/.test(id)) return 'https://music.163.com/#/song?id=' + id;
+        if (/^0[0-9A-Za-z]{10,}$/.test(id)) return 'https://y.qq.com/n/yqq/song/' + id + '.html';
+        return '';
+      })(),
     });
   }
 
@@ -1230,6 +1271,8 @@
     if (a === 'toggle') togglePlay();
     else if (a === 'next') step(1);
     else if (a === 'prev') step(-1);
+    else if (a === 'mini') { if (window.desktop.miniToggle) window.desktop.miniToggle().catch(() => {}); }
+    else if (typeof a === 'string' && a.indexOf('mode:') === 0) { setMode(a.slice(5)); toast('播放模式：' + MODE_LABEL[S.mode]); }
   });
 
   /* ---------- 加入我的歌单（2026-10-21）--------- */
@@ -1303,6 +1346,28 @@
           <button class="icon-btn" data-act="pl" title="加入我的歌单" style="font-size:13px;font-weight:700">＋</button>
         </div>
       </div>`;
+  }
+  // 2026-11-28：当前播放行定点更新（playing/pause 不再触发整视图 render）
+  function updatePlayingRow() {
+    const cur = S.currentIndex >= 0 ? S.queue[S.currentIndex] : null;
+    const curId = cur ? tid(cur) : null;
+    const playing = !audio.paused;
+    document.querySelectorAll('#viewRoot .row').forEach(rowEl => {
+      const isCur = curId != null && rowEl.dataset.id === curId;
+      rowEl.classList.toggle('active', isCur);
+      const ic = rowEl.querySelector('.play-ic');
+      if (ic) {
+        if (isCur && playing) {
+          if (!ic.classList.contains('playing')) {
+            ic.classList.add('playing');
+            ic.innerHTML = '<span class="bars" style="height:12px"><i style="height:55%"></i><i style="height:100%"></i><i style="height:45%"></i><i style="height:80%"></i></span>';
+          }
+        } else {
+          ic.classList.remove('playing');
+          ic.innerHTML = '';
+        }
+      }
+    });
   }
 
   /* ---------- 使用统计（2026-11-15）---------- */
@@ -2235,26 +2300,8 @@
         if (selCard) selCard.style.display = 'none';
         if (rollC) rollC.style.display = 'flex';
         if (descEl) descEl.style.display = 'block';
-        const remaining = S.timerEnd - Date.now();
-        if (remaining > 0) {
-          const hrs = Math.floor(remaining / 3600000);
-          const mins = Math.floor((remaining % 3600000) / 60000);
-          const secs = Math.floor((remaining % 60000) / 1000);
-          const pad = (n) => String(n).padStart(2, '0');
-          const timeStr = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
-          let digitPos = 0;
-          for (let pos = 0; pos < timeStr.length; pos++) {
-            if (timeStr[pos] === ':') continue;
-            const idx = parseInt(timeStr[pos]);
-            const colEl = document.getElementById('rd' + digitPos);
-            if (colEl) {
-              const digitInner = colEl.querySelector('.roll-digit');
-              if (digitInner) digitInner.style.transform = `translateY(-${idx}em)`;
-            }
-            digitPos++;
-          }
-          if (descEl) descEl.textContent = `定时关闭将在 ${hrs ? hrs+'小时'+mins+'分钟' : mins+'分钟'} 后执行`;
-        } else {
+        updateTimerRoll();
+        if (S.timerEnd - Date.now() <= 0) {
           S.timerActive = false; S.timerEnd = null; S.timerNotify = null;
           persistSession();
           render();
@@ -2575,6 +2622,8 @@
   }
 
   async function loadAndPlay(t) {
+    cancelXfade();          // 取消进行中的淡入淡出（2026-12-06）
+    S._xfadeFor = null;     // 重置新曲的淡入淡出触发标记
     pushHistory(t);
     recordPlay(t);   // 记录播放统计（2026-11-15）
     persistSession();
@@ -2645,7 +2694,11 @@
   }
 
   function stopAll() {
+    cancelXfade();
+    const _oth = (audio === audioA) ? audioB : audioA;
+    try { _oth.pause(); } catch {}
     audio.pause(); audio.removeAttribute('src');
+    S._xfadeFor = null;
     S.currentIndex = -1;
     document.querySelector('#playIc path').setAttribute('d', PLAY_PATH);
     document.getElementById('playBtn').title = '播放';
@@ -2659,6 +2712,7 @@
 
   function togglePlay() {
     if (S.currentIndex < 0) return;
+    if (_xfading) cancelXfade();   // 淡入淡出中暂停：取消切换，保留当前曲（2026-12-06）
     if (audio.paused) audio.play().catch(() => {}); else audio.pause();
   }
 
@@ -2677,31 +2731,142 @@
     loadAndPlay(S.queue[i]);
   }
 
+  /* ---------- 淡入淡出 crossfade（2026-12-06）：双音频元素真重叠 ----------
+     旧曲渐弱 + 新曲渐强同时进行（rAF 逐帧、element.volume），到点交换激活引用 audio=nxt；
+     两元素都接进同一 EQ 滤波链（eqSrcNodes），过图后 element.volume 斜坡依然生效；
+     触发：100ms 定时器检测剩 S.xfade 秒时自动调 crossfadeTo(下一首)。 */
+  let _xfading = false, _xfadeTok = 0, _xfadePrevIdx = -1;
+  function cancelXfade() {
+    if (!_xfading) return;
+    _xfadeTok++;
+    _xfading = false;
+    [audioA, audioB].forEach(el => { if (el !== audio) { try { el.pause(); } catch {} } });
+    // 取消时还原激活元素音量并回滚索引（2026-12-06）：避免中途取消后残留半音量
+    try { audio.volume = (+$('#volume').value) / 100; } catch {}
+    if (_xfadePrevIdx >= 0) { S.currentIndex = _xfadePrevIdx; _xfadePrevIdx = -1; }
+  }
+  async function crossfadeTo(idx) {
+    const t = S.queue[idx];
+    if (!t || _xfading) return;
+    _xfadePrevIdx = S.currentIndex;   // 记录旧索引，取消时回滚
+    _xfading = true;
+    const tok = ++_xfadeTok;
+    const old = audio;
+    const nxt = (old === audioA) ? audioB : audioA;
+    S.currentIndex = idx;
+    // 与 loadAndPlay 头部一致的状态/界面更新（用户立刻看到新曲信息）
+    pushHistory(t);
+    recordPlay(t);
+    persistSession();
+    sendTray();
+    notifyTrack();
+    S.abA = S.abB = 0;
+    document.querySelectorAll('.ab-btn').forEach(b => b.classList.remove('on'));
+    $('#npTitle').textContent = t.trackName;
+    $('#npArtist').textContent = (t.artistName || '') + (t.collectionName ? ' · ' + t.collectionName : '') || (t.path ? '本地文件' : '');
+    const cov = coverOf(t);
+    $('#npCover').src = cov ? (t.artworkUrl100 ? art(t) : cov.replace('100x100', '600x600')) : '';
+    $('#npCover').style.visibility = cov ? 'visible' : 'hidden';
+    updateMediaMeta(t);
+    pushMiniState();
+    render();
+    try {
+      let url = null;
+      if (isOnline(t)) {
+        if (t._resolvedUrl) {
+          url = t._resolvedUrl;   // 命中预载缓存（剩 3s 预载已填好）
+        } else {
+          const r = await resolvePlayUrl(t);
+          if (tok !== _xfadeTok) return;
+          if (!r.url) { cancelXfade(); loadAndPlay(t); return; }
+          if (r.fallback) { t._fallbackId = r.id; t._fallbackSrc = r.src; }
+          url = r.url;
+        }
+        loadLyric(t, t._fallbackId || null, t._fallbackSrc || null);
+      } else {
+        loadLyric(t);
+        url = t.previewUrl || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
+      }
+      // 音图已建时在线源转 blob 入图（与 eqRouteFor 同逻辑，但作用于备用元素）
+      let fu = url;
+      if (audioCtx && /^https?:/.test(url) && !/blob:/.test(url)) {
+        try { fu = URL.createObjectURL(await (await fetch(url, { mode: 'no-cors' })).blob()); }
+        catch (e) { console.log('[xfade] blob convert failed', e); }
+      }
+      if (tok !== _xfadeTok) return;
+      t._resolvedUrl = fu;
+      // 备用元素起播：从 0 音量开始，与旧曲重叠渐强
+      nxt.playbackRate = S.rate;
+      nxt.volume = 0;
+      nxt.src = fu;
+      const p = nxt.play();
+      if (p && p.then) {
+        const e = await p.catch(err => err);
+        if (e) { if (tok !== _xfadeTok) return; cancelXfade(); toast('淡入淡出切换失败，直接切歌', 'err'); loadAndPlay(t); return; }
+      }
+      if (tok !== _xfadeTok) return;
+      // rAF 渐强渐弱：旧曲 master*(1-p)、新曲 master*p；到点交换激活引用
+      const dur = S.xfade * 1000;
+      const t0 = performance.now();
+      const ramp = () => {
+        if (tok !== _xfadeTok) return;
+        const p2 = dur > 0 ? Math.min(1, (performance.now() - t0) / dur) : 1;
+        const master = (+$('#volume').value) / 100;
+        try { old.volume = master * (1 - p2); nxt.volume = master * p2; } catch {}
+        if (p2 < 1) { requestAnimationFrame(ramp); return; }
+        old.pause();
+        old.volume = master;   // 还原，下次它作为旧曲被渐弱时从 master 起
+        audio = nxt;           // 交换激活引用——此后所有 audio.* 都指向新曲
+        _xfading = false;
+        _xfadePrevIdx = -1;
+        sendTray(); pushMiniState();
+      };
+      requestAnimationFrame(ramp);
+    } catch (e) {
+      console.log('[xfade] err', e);
+      if (tok !== _xfadeTok) return;
+      cancelXfade();
+      loadAndPlay(t);
+    }
+  }
+
+  // 双元素事件挂接（2026-12-06）：只有当前激活 audio 的事件生效；
+  // 备用元素在淡入淡出中出错时联动取消本次切换
+  function audioEv(type, fn) {
+    const h = (e) => {
+      if (e.currentTarget === audio) { fn(e); return; }
+      if (type === 'error' && _xfading) cancelXfade();
+    };
+    audioA.addEventListener(type, h);
+    audioB.addEventListener(type, h);
+  }
+
   /* ---------- 事件 ---------- */
   const PLAY_PATH = 'M8 5v14l11-7z';
   const PAUSE_PATH = 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z';
   // 注意：?play' 事件触发瞬间 audio.paused 可能尚未翻转，故按事件语义直接设图标
-  audio.addEventListener('playing', () => {
+  audioEv('playing', () => {
     document.querySelector('#playIc path').setAttribute('d', PAUSE_PATH);
     document.getElementById('playBtn').title = '暂停';
     if (ms) { try { ms.playbackState = 'playing'; } catch {} }   // 手动同步：窗口被遮挡?Chromium 不自动同?playbackState
     pushMiniState();
     sendTray();
-    render();
+    updatePlayingRow();   // 2026-11-28：只更新当前行图标，不做全量 render
   });
-  audio.addEventListener('pause', () => {
+  audioEv('pause', () => {
     document.querySelector('#playIc path').setAttribute('d', PLAY_PATH);
     document.getElementById('playBtn').title = '播放';
     if (ms) { try { ms.playbackState = 'paused'; } catch {} }   // 手动同步（同上）
     pushMiniState();
     sendTray();
-    render();
+    updatePlayingRow();   // 2026-11-28：只更新当前行图标，不做全量 render
   });
-  audio.addEventListener('ended', () => {
+  audioEv('ended', () => {
+    if (_xfading) return;   // 淡入淡出中旧曲到点：由 crossfadeTo 接管，勿重复切歌（2026-12-06）
     if (S.mode === 'one') { audio.currentTime = 0; audio.play(); return; }
     step(1);
   });
-  audio.addEventListener('timeupdate', () => {
+  audioEv('timeupdate', () => {
     highlightLyric();
     // A-B 循环（2026-10-25）：过了 B 点自动跳�?A
     if (S.abB > S.abA && !audio.paused && audio.currentTime >= S.abB) {
@@ -2729,10 +2894,18 @@
         pushMiniState();
       }
       // 下一首预载（#2，2026-11-20）：顺序模式剩 3 秒时解析下一首在线地址，切歌零空白
-      if (S.mode === 'order' && S.queue.length > 1 && S.currentIndex >= 0 && !audio.paused) {
+      // 2026-11-28：shuffle 模式也预载——随机抽一首（排除当前），URL 缓存到 t._resolvedUrl，实际被选中时零等待
+      if ((S.mode === 'order' || S.mode === 'shuffle') && S.queue.length > 1 && S.currentIndex >= 0 && !audio.paused) {
         const remain = audio.duration - audio.currentTime;
         if (remain > 0 && remain <= 3) {
-          const nt = S.queue[(S.currentIndex + 1) % S.queue.length];
+          let nt;
+          if (S.mode === 'order') {
+            nt = S.queue[(S.currentIndex + 1) % S.queue.length];
+          } else {
+            let pi;
+            do { pi = Math.floor(Math.random() * S.queue.length); } while (S.queue.length > 1 && pi === S.currentIndex);
+            nt = S.queue[pi];
+          }
           if (nt && isOnline(nt) && !nt._resolvedUrl && !nt._preloading) {
             nt._preloading = true;
             resolvePlayUrl(nt).then(r => {
@@ -2741,10 +2914,19 @@
             }).catch(() => { nt._preloading = false; });
           }
         }
+        // 淡入淡出触发（2026-12-06）：剩 S.xfade 秒时开始真重叠渐强渐弱（每首只触发一次）
+        if (S.xfade > 0 && S.mode !== 'one' && S.queue.length > 1 && S.currentIndex >= 0 && !_xfading &&
+            remain > 0 && remain <= S.xfade && S._xfadeFor !== tid(S.queue[S.currentIndex])) {
+          S._xfadeFor = tid(S.queue[S.currentIndex]);
+          let ni;
+          if (S.mode === 'order') ni = (S.currentIndex + 1) % S.queue.length;
+          else { do { ni = Math.floor(Math.random() * S.queue.length); } while (S.queue.length > 1 && ni === S.currentIndex); }
+          crossfadeTo(ni);
+        }
       }
     }
   }, 100);
-  audio.addEventListener('error', () => {
+  audioEv('error', () => {
     if (!audio.currentSrc) return;   // 停播/切歌重置?src 触发?error 忽略
     const m = { 1: '加载被中止', 2: '网络错误', 3: '解码失败', 4: '媒体不受支持/无版权' }[(audio.error && audio.error.code) || 0] || '未知错误';
     // CDN 播放地址有时效（126 CDN）：已解析过的在线歌曲出??清掉旧地址重新解析重试一次（2026-10-24）
@@ -2759,7 +2941,7 @@
     if (S.currentIndex >= 0 && S.queue.length > 1) skipFailedTrack('播放出错：' + m);
     else toast('播放出错：' + m, 'err');
   });
-  audio.addEventListener('loadedmetadata', () => { $('#totTime').textContent = fmt(audio.duration); });
+  audioEv('loadedmetadata', () => { $('#totTime').textContent = fmt(audio.duration); });
 
   /* ---------- Media Session：系统媒体键 + 任务栏媒体控制（2026-10-24）----------
      Chromium 把页面媒体会话注册进 Windows SMTC：硬?播放/暂停/上一首?下一首?快进快退
@@ -2825,9 +3007,29 @@
     b.textContent = MODE_LABEL[S.mode];
     b.title = '播放模式三' + MODE_LABEL[S.mode] + '（点击切换）';
     try { localStorage.setItem('mh_mode', S.mode); } catch {}
+    try { sendTray(); } catch {}
   }
   setMode(S.mode);
   $('#modeBtn').onclick = () => { setMode(MODES[(MODES.indexOf(S.mode) + 1) % MODES.length]); toast('播放模式：' + MODE_LABEL[S.mode]); };
+  // 淡入淡出切换（2026-12-06）：0→3→6→10 秒循环，持久化 mh_xfade
+  const XFADES = [0, 3, 6, 10];
+  const xfadeBtn = document.createElement('button');
+  xfadeBtn.className = 'cbtn';
+  xfadeBtn.id = 'xfadeBtn';
+  xfadeBtn.title = '淡入淡出：切歌时重叠渐强渐弱';
+  xfadeBtn.style.cssText = 'width:auto;padding:0 10px;font-size:12px;font-weight:700';
+  function setXfade(sec) {
+    S.xfade = sec;
+    xfadeBtn.textContent = sec ? ('淡' + sec + 's') : '淡入';
+    try { localStorage.setItem('mh_xfade', String(sec)); } catch {}
+  }
+  setXfade(S.xfade);
+  xfadeBtn.onclick = () => {
+    const i = XFADES.indexOf(S.xfade);
+    setXfade(XFADES[(i + 1) % XFADES.length]);
+    toast(S.xfade ? ('淡入淡出：' + S.xfade + ' 秒') : '淡入淡出：关');
+  };
+  $('#modeBtn').after(xfadeBtn);
   // 播放速度（点击切换）?2026-10-21）：1× ，1.25× ，1.5× ，2× ，0.75× ，0.5× 循环
   const RATES = [1, 1.25, 1.5, 2, 0.75, 0.5];
   const rateBtn = document.createElement('button');
@@ -2852,7 +3054,7 @@
      关键约束：跨域在线源不能直接进 createMediaElementSource（输出永久静音且不可逆）。
      因此音图建成后，在线歌曲先 fetch→blob: URL（同源）再接入；本地 file:// 源可直接接入
      （已用本 Electron 版本实测通过）。滑块默认 0dB = 声学中性，不影响未调过的听感。 */
-  let audioCtx = null, eqSrcNode = null, eqFilters = [], eqAnalyser = null;
+  let audioCtx = null, eqSrcNodes = [], eqFilters = [], eqAnalyser = null;
   let specOn = false, specRaf = 0, eqPanel = null, eqCanvas = null, eqSpecCtx = null;
   const EQ_BANDS = [
     { f: 60, type: 'lowshelf', label: '60' },
@@ -2872,7 +3074,9 @@
     if (audioCtx) return true;
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      eqSrcNode = audioCtx.createMediaElementSource(audio);
+      // 双元素源节点（2026-12-06 crossfade）：audioA/audioB 都接进同一滤波链，
+      // 交换后无论哪个是激活元素都走 EQ；过图后 element.volume 斜坡依然生效
+      eqSrcNodes = [audioA, audioB].map(el => audioCtx.createMediaElementSource(el));
       eqFilters = EQ_BANDS.map(b => {
         const f = audioCtx.createBiquadFilter();
         f.type = b.type; f.frequency.value = b.f;
@@ -2883,7 +3087,7 @@
       eqAnalyser = audioCtx.createAnalyser();
       eqAnalyser.fftSize = 64;
       eqAnalyser.smoothingTimeConstant = 0.75;
-      eqSrcNode.connect(eqFilters[0]);
+      eqSrcNodes.forEach(n => n.connect(eqFilters[0]));
       for (let i = 0; i < eqFilters.length - 1; i++) eqFilters[i].connect(eqFilters[i + 1]);
       eqFilters[eqFilters.length - 1].connect(eqAnalyser);
       eqAnalyser.connect(audioCtx.destination);
@@ -3137,6 +3341,34 @@
         console.log('[lyric] readLrc failed:', e.message);
         lrc = null;
       }
+      // 兜底：本地无 .lrc → 按"歌名 歌手"在线搜索歌词（2026-12-06，移植安卓端）
+      if (!lrc) {
+        try {
+          const q = [t.trackName, t.artistName].filter(x => x && String(x).trim()).join(' ').trim();
+          if (q) {
+            console.log('[lyric] no local lrc, fallback search:', q);
+            const res = await window.desktop.netSearch(q, 1, 20);
+            const list = (res && res.tracks) || [];
+            let best = null;
+            for (const x of list) {
+              const tn = String(x.trackName || '').trim();
+              const an = String(x.artistName || '').split('/')[0].trim();
+              if (tn === t.trackName) { best = x; break; }
+              if (an && t.artistName && an === String(t.artistName).split('/')[0].trim()) { best = x; break; }
+            }
+            if (!best && list.length) best = list[0];
+            if (best && best.onlineId) {
+              const [l, tr] = await Promise.all([
+                window.desktop.netLyric(best.onlineId),
+                window.desktop.netTlyric ? window.desktop.netTlyric(best.onlineId) : Promise.resolve(null),
+              ]);
+              lrc = l;
+              lyricTrans = tr ? parseLrc(tr) : [];
+              console.log('[lyric] fallback lyric from', best.onlineId, lrc ? 'ok' : 'null');
+            }
+          }
+        } catch (e) { console.log('[lyric] fallback failed', e.message); }
+      }
     }
     lyricLines = parseLrc(lrc);
     console.log('[lyric] parseLrc result lines:', lyricLines.length);
@@ -3348,8 +3580,8 @@
   $('#lfPrev').onclick = () => step(-1);
   $('#lfNext').onclick = () => step(1);
   $('#lfPlay').onclick = () => togglePlay();
-  audio.addEventListener('play', () => { $('#lfPlay').classList.remove('paused'); if ($('#lfCover').style.display !== 'none') $('#lfCover').classList.add('spinning'); });
-  audio.addEventListener('pause', () => { $('#lfPlay').classList.add('paused'); $('#lfCover').classList.remove('spinning'); });
+  audioEv('play', () => { $('#lfPlay').classList.remove('paused'); if ($('#lfCover').style.display !== 'none') $('#lfCover').classList.add('spinning'); });
+  audioEv('pause', () => { $('#lfPlay').classList.add('paused'); $('#lfCover').classList.remove('spinning'); });
 
   /* ---------- 全屏歌词粒子：粒子从当前高亮行发出（2026-11-24 v2 歌词联动，非背景飘浮）---------- */
   const lfCanvas = document.getElementById('lfParticles');
@@ -3379,9 +3611,10 @@
       if (!lyricFullOn) { lfRaf = null; return; }
       const dt = Math.min(0.05, (ts - lfLastTs) / 1000); lfLastTs = ts;
       const k = audio.paused ? 0.3 : 1;   // 暂停时粒子减速但不消失
-      lfEmitAcc += dt * 55 * k;           // ~55 粒/秒从当前行发出
+      lfEmitAcc += dt * 28 * k;           // 2026-11-28：发射率 55→~28 粒/秒，降低 CPU/重绘
       while (lfEmitAcc >= 1) {
         lfEmitAcc -= 1;
+        if (lfParts.length >= 260) break;  // 粒子上限，丢弃超出部分
         if (lfSrc) lfParts.push({
           x: lfSrc.x - 8 + Math.random() * (lfSrc.w + 16),
           y: lfSrc.y + Math.random() * lfSrc.h,
@@ -3394,6 +3627,7 @@
           color: Math.random() < 0.5 ? [255, 94, 138] : (Math.random() < 0.5 ? [255, 255, 255] : [255, 158, 184])
         });
       }
+      if (lfParts.length >= 260) lfEmitAcc = 0;   // 满上限时丢弃剩余累加，避免下一帧爆发
       lfCtx.clearRect(0, 0, w, h);
       for (let i = lfParts.length - 1; i >= 0; i--) {
         const p = lfParts[i];

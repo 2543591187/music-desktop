@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, session, screen, Menu, Tray, nativeImage, globalShortcut, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, session, screen, Menu, Tray, nativeImage, globalShortcut, Notification, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -68,6 +68,12 @@ function mainLogLine(level, args) {
   };
 });
 
+/* ---- 稳定 AppUserModelID（2026-11-29）：Win11 的「其他系统托盘图标」常驻开关按
+   AppUserModelID 记设置。dev 模式跑 electron.exe 时默认 AUMID 每次可能变，
+   导致系统记的「常驻」开关认不到当前实例（图标一直被塞进溢出区 ^）。
+   固定后：设置 → 任务栏 →「其他系统托盘图标」里给 音集 MusicHub 开开关 = 永久常驻。 */
+try { app.setAppUserModelId('com.music-hub.desktop'); } catch {}
+
 let win;
 let authMUSICU = null;      // 登录态：仅存内存，不落盘（scratch session）
 let authName = '';
@@ -133,18 +139,19 @@ function drawerClose() {
   if (qqCheckTimer) { try { clearInterval(qqCheckTimer); } catch {} qqCheckTimer = null; }
 }
 
-function scanMusicDir(dir, depth = 0) {
+// 2026-11-28：改 async（fs.promises），大库扫描不再阻塞主进程事件循环
+async function scanMusicDir(dir, depth = 0) {
   const out = [];
   if (depth > MAX_DEPTH) return out;
   let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-      out.push(...scanMusicDir(full, depth + 1));
+      out.push(...await scanMusicDir(full, depth + 1));
     } else if (AUDIO_EXT.has(path.extname(e.name).toLowerCase())) {
-      try { out.push({ path: full, name: e.name, size: fs.statSync(full).size }); } catch {}
+      try { const st = await fs.promises.stat(full); out.push({ path: full, name: e.name, size: st.size }); } catch {}
     }
   }
   return out;
@@ -199,7 +206,12 @@ function createWindow() {
   }
   win.on('resize', () => scheduleWinSave());
   win.on('move', () => scheduleWinSave());
-  win.on('close', () => { _wsLog('CLOSE event fired'); saveWinState(); });
+  win.on('close', (e) => {
+    _wsLog('CLOSE event fired');
+    saveWinState();
+    // 2026-11-28: 关窗 = 藏到托盘继续播放（Spotify 式）；真正退出走托盘「退出」→ app.quit()（_quitting=true）才放行关闭。
+    if (!_quitting) { e.preventDefault(); if (!win.isDestroyed()) win.hide(); }
+  });
   win.on('closed', () => { _wsLog('CLOSED event fired'); if (miniWin && !miniWin.isDestroyed()) { try { miniWin.close(); } catch {} miniWin = null; } });
 
   // 渲染层 console → 主进程 stdout（调试用）
@@ -359,7 +371,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') { globalShortcut.unregisterAll(); app.quit(); }
+  // 关窗默认只隐藏到托盘（不销毁窗口），这里只在真正退出（_quitting）时执行。
+  if (process.platform !== 'darwin' && _quitting) { globalShortcut.unregisterAll(); app.quit(); }
 });
 
 // 退出前确保登录 cookie 已落盘（会话 cookie → 持久），重启后免扫码。
@@ -390,7 +403,7 @@ app.on('before-quit', (e) => {
 /* ---- 托盘（2026-10-21）：最小化=隐藏到托盘；托盘图标=当前歌曲封面（兜底音符图标），
    tooltip=歌名，菜单含 播放/暂停/上一首/下一首/显示窗口/退出 ---- */
 let tray = null;
-let trayInfo = { name: '', cover: '', playing: false };
+let trayInfo = { name: '', cover: '', playing: false, mode: 'order', link: '' };
 let trayCoverLast = null;
 function buildTrayMenu() {
   if (!tray) return;
@@ -400,8 +413,16 @@ function buildTrayMenu() {
     { label: trayInfo.playing ? '暂停' : '播放', click: () => trayCtrl('toggle') },
     { label: '上一首', click: () => trayCtrl('prev') },
     { label: '下一首', click: () => trayCtrl('next') },
+    { label: '迷你播放（小窗）', click: () => trayCtrl('mini') },
+    { label: '播放模式', submenu: [
+      { label: '顺序播放', type: 'radio', checked: trayInfo.mode === 'order', click: () => trayCtrl('mode:order') },
+      { label: '单曲循环', type: 'radio', checked: trayInfo.mode === 'one', click: () => trayCtrl('mode:one') },
+      { label: '随机播放', type: 'radio', checked: trayInfo.mode === 'shuffle', click: () => trayCtrl('mode:shuffle') },
+    ] },
+    { label: '复制当前歌曲链接', enabled: !!trayInfo.link, click: () => { if (trayInfo.link) clipboard.writeText(trayInfo.link); } },
     { type: 'separator' },
     { label: '显示窗口', click: () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } } },
+    { label: '后台播放（隐藏窗口）', click: () => { if (win && !win.isDestroyed()) { win.hide(); } } },
     { label: '检查更新', click: () => { if (autoUpdater) { try { autoUpdater.checkForUpdates().catch((e) => { try { mainLogLine('error', ['[update] manual check failed', e.message]); } catch {} }); } catch {} } else { sendUpd('dev', '开发模式（未打包）：无更新渠道'); } } },
     { label: '退出', click: () => app.quit() },
   ];
@@ -509,7 +530,11 @@ ipcMain.handle('export:start', async () => {
 function updateTrayCover(cover) {
   if (!tray || !cover || cover === trayCoverLast) return;
   trayCoverLast = cover;
-  fetch(cover, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+  // 2026-11-28：托盘图标拉 100x100 小图（省带宽）+ 8s 超时，失败保持默认图标
+  const u = cover.replace(/\d+x\d+/, '100x100');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal })
     .then(r => r.arrayBuffer())
     .then(buf => {
       let img = nativeImage.createFromBuffer(Buffer.from(buf));
@@ -517,11 +542,12 @@ function updateTrayCover(cover) {
       img = img.resize({ width: 32, height: 32 });
       if (tray && !tray.isDestroyed()) tray.setImage(img);
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
 }
 ipcMain.on('tray:state', (_e, d) => {
   d = d || {};
-  trayInfo = { name: String(d.name || ''), cover: String(d.cover || ''), playing: !!d.playing };
+  trayInfo = { name: String(d.name || ''), cover: String(d.cover || ''), playing: !!d.playing, mode: String(d.mode || 'order'), link: String(d.link || '') };
   if (!tray) return;
   tray.setToolTip(trayInfo.name || '音集 MusicHub');
   buildTrayMenu();
@@ -535,6 +561,9 @@ function createTray() {
     tray.setToolTip('音集 MusicHub');
     buildTrayMenu();
     tray.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
+    // 2026-11-28: 兜底——Win11 隐藏图标区右键不弹菜单是系统限制；这里再显式 popUp 一次双保险。
+    tray.on('right-click', () => { try { tray.popUpContextMenu(); } catch {} });
+    tray.on('double-click', () => { try { tray.popUpContextMenu(); } catch {} });
     console.log('[tray] created');
   } catch (e) { console.log('[tray] create failed:', e.message); }
 }
@@ -546,6 +575,9 @@ ipcMain.on('win:maximize', () => {
   win.isMaximized() ? win.unmaximize() : win.maximize();
 });
 ipcMain.on('win:close', () => win && win.close());
+ipcMain.on('win:hide', () => {   // 2026-11-28：标题栏「后台播放」——隐藏窗口继续播，Ctrl+Shift+V 或点托盘恢复
+  if (win && !win.isDestroyed()) win.hide();
+});
 ipcMain.handle('win:is-maximized', () => (win ? win.isMaximized() : false));
 
 /* ---- 本地音乐库 IPC ---- */
@@ -568,11 +600,11 @@ function startLibWatch(dir) {
     libWatchDir = dir;
     libWatcher = fs.watch(dir, { recursive: true }, () => {
       if (libWatchTimer) clearTimeout(libWatchTimer);
-      libWatchTimer = setTimeout(() => {
+      libWatchTimer = setTimeout(async () => {
         libWatchTimer = null;
         try {
           if (!libWatchDir || !fs.existsSync(libWatchDir)) return;
-          const tracks = scanMusicDir(libWatchDir).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+          const tracks = (await scanMusicDir(libWatchDir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
           if (win && !win.isDestroyed()) win.webContents.send('lib:changed', { dir: libWatchDir, tracks });
         } catch (e) { console.log('[lib:watch] rescan failed:', e.message); }
       }, 1500);
@@ -588,18 +620,18 @@ ipcMain.handle('lib:open-folder', async () => {
   });
   if (res.canceled || !res.filePaths[0]) return null;
   const dir = res.filePaths[0];
-  const tracks = scanMusicDir(dir).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
   startLibWatch(dir);
   return { dir, tracks };
 });
-ipcMain.handle('lib:scan', (_e, dir) => {
+ipcMain.handle('lib:scan', async (_e, dir) => {
   if (typeof dir !== 'string' || !fs.existsSync(dir)) return null;
-  const tracks = scanMusicDir(dir).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
   startLibWatch(dir);
   return { dir, tracks };
 });
 // 拖拽文件导入本地库（2026-10-25）：复制文件到目标目录（自动重名），重扫并监听
-ipcMain.handle('lib:import-files', (_e, paths, destDir) => {
+ipcMain.handle('lib:import-files', async (_e, paths, destDir) => {
   if (!Array.isArray(paths) || !paths.length) return { ok: false, err: '无文件' };
   if (typeof destDir !== 'string' || !destDir) return { ok: false, err: '需要目标目录' };
   try { fs.mkdirSync(destDir, { recursive: true }); } catch (e) { return { ok: false, err: e.message }; }
@@ -616,7 +648,7 @@ ipcMain.handle('lib:import-files', (_e, paths, destDir) => {
     try { fs.copyFileSync(p, out); added++; }
     catch (e) { failed++; console.log('[lib:import] copy failed:', p, e.message); }
   }
-  const tracks = scanMusicDir(destDir).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  const tracks = (await scanMusicDir(destDir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
   startLibWatch(destDir);
   return { ok: true, added, failed, dir: destDir, tracks };
 });
@@ -655,24 +687,27 @@ ipcMain.handle('net:download', async (e, opt) => {
     }
   }
   if (!res) return { ok: false, err: tryErr || '下载失败' };
+  let fd = null;
   try {
     const r2 = res;
     const total = Number(r2.headers.get('content-length') || 0);
     const reader = r2.body.getReader();
-    const chunks = [];
+    fd = fs.openSync(outPath, 'w');   // 2026-11-28：流式写盘，不再整文件驻留内存（大文件峰值内存 ~100MB → ~1MB）
     let received = 0, lastAt = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
+      fs.writeSync(fd, Buffer.from(value));
       received += value.length;
       const now = Date.now();
       if (now - lastAt > 500) { lastAt = now; send('dl:progress', { name, received, total }); }
     }
-    fs.writeFileSync(outPath, Buffer.concat(chunks));
+    fs.closeSync(fd); fd = null;
     send('dl:progress', { name, received, total, done: true, path: outPath });
     return { ok: true, path: outPath, size: received };
   } catch (e2) {
+    if (fd != null) { try { fs.closeSync(fd); } catch {} }
+    try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}   // 清理半成品文件
     console.log('[net:download] failed:', e2.message);
     return { ok: false, err: e2.message };
   }
@@ -680,8 +715,29 @@ ipcMain.handle('net:download', async (e, opt) => {
 
 /* ---- 在线整曲（网易云，走公开第三方代理 API，免 key）---- */
 async function netJson(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' } });
-  return r.json();
+  // 15s 超时（2026-11-28）：第三方代理可能挂起，避免搜索/导入无限卡住
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' }, signal: ctrl.signal });
+    return r.json();
+  } finally { clearTimeout(timer); }
+}
+// 并发限流并行 map：结果保持入参顺序（2026-11-28）
+async function parallelMap(items, limit, fn) {
+  const out = new Array(items.length);
+  if (!items.length) return out;
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  };
+  const n = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return out;
 }
 // 搜索：网易云官方 API（真分页、每页 50）+ qijieya pic 封面代理
 // 批量封面：官方 song/detail 一次拿整页
@@ -784,12 +840,13 @@ ipcMain.handle('net:import', async (_e, text) => {
     if (!t || !t.onlineId || seenId.has(t.onlineId)) return false;
     seenId.add(t.onlineId); tracks.push(t); return true;
   };
-  // 1) 已知歌曲 ID：官方 song/detail 批量解析（每批 100）
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
+  // 1) 已知歌曲 ID：官方 song/detail 批量解析（每批 100，2026-11-28 并行 3 路，结果按序合并保序）
+  const idChunks = [];
+  for (let i = 0; i < ids.length; i += 100) idChunks.push(ids.slice(i, i + 100));
+  const idResults = await parallelMap(idChunks, 3, async (chunk) => {
     try {
       const j = await netJson(`https://music.163.com/api/song/detail?ids=${encodeURIComponent('[' + chunk.join(',') + ']')}`);
-      (j.songs || []).forEach(s => push({
+      return (j.songs || []).map(s => ({
         onlineId: String(s.id),
         trackName: s.name || '',
         artistName: (s.artists || []).map(a => a.name).join('/'),
@@ -797,8 +854,9 @@ ipcMain.handle('net:import', async (_e, text) => {
         duration: s.duration || 0,
         cover: (s.album && s.album.picUrl) || '',
       }));
-    } catch (e) { console.log('[net:import] song/detail batch failed:', e.message); }
-  }
+    } catch (e) { console.log('[net:import] song/detail batch failed:', e.message); return []; }
+  });
+  for (const songs of idResults) songs.forEach(t => push(t));
   // 2) 按「歌名 - 歌手」逐行搜索，按得分选最佳（歌手命中 > 标题精确 > 前位）
   const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
   const pickBest = (songs, qTitle, qArtist) => {
@@ -817,7 +875,9 @@ ipcMain.handle('net:import', async (_e, text) => {
     });
     return best;
   };
-  for (const q of queries.slice(0, 100)) {
+  // 2026-11-28：搜索并行（并发 5），结果按序合并保序；单行内「带歌手未中→仅歌名再搜」仍串行
+  const qList = queries.slice(0, 100);
+  const qResults = await parallelMap(qList, 5, async (q) => {
     const dash = q.indexOf('-');
     const qTitle = norm(dash > 0 ? q.slice(0, dash) : q);
     const qArtist = dash > 0 ? norm(q.slice(dash + 1)) : '';
@@ -830,22 +890,24 @@ ipcMain.handle('net:import', async (_e, text) => {
         best = pickBest((j2.result && j2.result.songs) || [], qTitle, qArtist);
       }
     } catch (e) { console.log('[net:import] search failed for ' + JSON.stringify(q) + ':', e.message); }
-    if (best) push({
+    if (!best) return null;
+    return {
       onlineId: String(best.id),
       trackName: best.name || '',
       artistName: (best.artists || []).map(a => a.name).join('/'),
       collectionName: (best.album && best.album.name) || '',
       duration: best.duration || 0,
       cover: (best.album && best.album.picUrl) || '',
-    });
-  }
+    };
+  });
+  for (const t of qResults) push(t);
   // 按名称搜索命中的歌曲补封面：search API 的 album 不带 picUrl（实测为空），
   // 统一走 song/detail 批量补齐
   const needCov = tracks.filter(t => !t.cover).map(t => t.onlineId);
-  for (let i = 0; i < needCov.length; i += 100) {
-    const cm = await batchCover(needCov.slice(i, i + 100));
-    tracks.forEach(t => { if (!t.cover && cm[t.onlineId]) t.cover = cm[t.onlineId]; });
-  }
+  const covChunks = [];
+  for (let i = 0; i < needCov.length; i += 100) covChunks.push(needCov.slice(i, i + 100));
+  const covResults = await parallelMap(covChunks, 3, (chunk) => batchCover(chunk));
+  for (const cm of covResults) tracks.forEach(t => { if (!t.cover && cm[t.onlineId]) t.cover = cm[t.onlineId]; });
   const totalReq = ids.length + queries.length;
   return { tracks, skipped: Math.max(0, totalReq - tracks.length), playlistUrl };
 });
@@ -1628,11 +1690,15 @@ async function getPlaylistTracks(cid) {
   const trackIds = d.playlist.trackIds || [];
   const tracks = [];
   const byId = {};
-  for (let i = 0; i < trackIds.length; i += 100) {
-    const batch = trackIds.slice(i, i + 100);
+  // 2026-11-28：两阶段批处理各并行 3 路，结果按序合并保序
+  const v3Batches = [];
+  for (let i = 0; i < trackIds.length; i += 100) v3Batches.push(trackIds.slice(i, i + 100));
+  const v3Results = await parallelMap(v3Batches, 3, async (batch) => {
     const c = JSON.stringify(batch.map(t => ({ id: t.id })));
     const s = await neApiGet('/api/v3/song/detail?c=' + encodeURIComponent(c));
-    const songs = (s && Array.isArray(s.songs)) ? s.songs : [];
+    return (s && Array.isArray(s.songs)) ? s.songs : [];
+  });
+  for (const songs of v3Results) {
     for (const sg of songs) {
       if (!sg || sg.name === null) continue;   // VIP 不可见歌 name=null，跳过
       const ar = (sg.ar || sg.artists || []).map(a => a.name).join(' ');
@@ -1647,10 +1713,13 @@ async function getPlaylistTracks(cid) {
   }
   // 封面/时长/专辑批量回填（v1 song/detail，每批 100）
   const ids = Object.keys(byId);
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
+  const v1Chunks = [];
+  for (let i = 0; i < ids.length; i += 100) v1Chunks.push(ids.slice(i, i + 100));
+  const v1Results = await parallelMap(v1Chunks, 3, async (chunk) => {
     const s2 = await neApiGet('/api/song/detail?ids=' + encodeURIComponent('[' + chunk.join(',') + ']'));
-    const songs2 = (s2 && Array.isArray(s2.songs)) ? s2.songs : [];
+    return (s2 && Array.isArray(s2.songs)) ? s2.songs : [];
+  });
+  for (const songs2 of v1Results) {
     for (const sg2 of songs2) {
       const t = byId[String(sg2 && sg2.id)];
       if (!t) continue;
