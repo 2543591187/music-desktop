@@ -426,8 +426,9 @@ function buildTrayMenu() {
     { label: '检查更新', click: () => { if (autoUpdater) { try { autoUpdater.checkForUpdates().catch((e) => { try { mainLogLine('error', ['[update] manual check failed', e.message]); } catch {} }); } catch {} } else { sendUpd('dev', '开发模式（未打包）：无更新渠道'); } } },
     { label: '退出', click: () => app.quit() },
   ];
-  try { tray.setMenu(Menu.buildFromTemplate(tpl)); } catch {}
+  try { trayMenu = Menu.buildFromTemplate(tpl); tray.setContextMenu(trayMenu); } catch (e) { console.log('[tray] setContextMenu failed:', e.message); }
 }
+let trayMenu = null;
 function trayCtrl(action) { if (win && !win.isDestroyed()) win.webContents.send('tray:ctrl', action); }
 
 /* ---- 切歌系统通知（#3，2026-11-20）：渲染进程切歌时推送 Windows 通知 ---- */
@@ -562,8 +563,8 @@ function createTray() {
     buildTrayMenu();
     tray.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
     // 2026-11-28: 兜底——Win11 隐藏图标区右键不弹菜单是系统限制；这里再显式 popUp 一次双保险。
-    tray.on('right-click', () => { try { tray.popUpContextMenu(); } catch {} });
-    tray.on('double-click', () => { try { tray.popUpContextMenu(); } catch {} });
+    tray.on('right-click', () => { console.log('[tray] right-click event fired'); try { tray.popUpContextMenu(); } catch (e) { console.log('[tray] popUp failed:', e.message); } });
+    tray.on('double-click', () => { console.log('[tray] double-click event fired'); try { tray.popUpContextMenu(); } catch (e) { console.log('[tray] popUp failed:', e.message); } });
     console.log('[tray] created');
   } catch (e) { console.log('[tray] create failed:', e.message); }
 }
