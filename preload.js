@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('desktop', {
   netTlyric: (id) => ipcRenderer.invoke('net:tlyric', id),
   netArtists: (word, limit) => ipcRenderer.invoke('net:artists', word, limit),
   netArtistSongs: (artistId, artistName, limit) => ipcRenderer.invoke('net:artist-songs', artistId, artistName, limit),
+  netRecPlaylists: () => ipcRenderer.invoke('net:rec-playlists'),
+  netPlaylistTracks: (id) => ipcRenderer.invoke('net:playlist-tracks', id),
   netImport: (text) => ipcRenderer.invoke('net:import', text),
   netSongDetails: (ids) => ipcRenderer.invoke('net:song-details', ids),
   // QQ 音乐（官方 Web API 直连，免 key）

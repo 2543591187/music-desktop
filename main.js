@@ -6,9 +6,15 @@ const fs = require('fs');
 // 任何 console.log 抛 EPIPE → Uncaught Exception 直接杀死主进程
 // （实测崩溃：qlog → console.log → EPIPE）。吞掉它，诊断全走日志文件。
 // ★ 崩溃日志（2026-10-24）：用户看不到控制台日志，未捕获错误追加写到项目 crash.log
+/* ---- 调试/崩溃日志统一落点（2026-12-07 修复）：打包后 __dirname 在 app.asar 内（只读），
+   appendFile 静默失败 → 打包版出崩溃反而无日志可查。打包版一律写 userData ---- */
+function debugLogPath(name) {
+  if (app.isPackaged) { try { return path.join(app.getPath('userData'), name); } catch {} }
+  return path.join(__dirname, name);
+}
 function appendCrashLog(kind, e) {
   try {
-    fs.appendFile(path.join(__dirname, 'crash.log'),
+    fs.appendFile(debugLogPath('crash.log'),
       '[' + new Date().toISOString() + '] ' + kind + ': ' + (e && (e.stack || e.message) || e) + '\n', () => {});
   } catch {}
 }
@@ -162,7 +168,7 @@ const WIN_STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
 function loadWinState() { try { return JSON.parse(fs.readFileSync(WIN_STATE_FILE, 'utf8')); } catch { return null; } }
 let lastNormalBounds = null;
 let winSaveTimer = null;
-function _wsLog(line) { try { fs.appendFileSync(path.join(__dirname, 'win_state_debug.log'), new Date().toISOString() + ' ' + line + '\n'); } catch {} }
+function _wsLog(line) { try { fs.appendFileSync(debugLogPath('win_state_debug.log'), new Date().toISOString() + ' ' + line + '\n'); } catch {} }
 function saveWinState() {
   if (!win || win.isDestroyed()) { _wsLog('saveWinState skipped: win missing/destroyed'); return; }
   try {
@@ -636,10 +642,11 @@ ipcMain.handle('lib:import-files', async (_e, paths, destDir) => {
   if (!Array.isArray(paths) || !paths.length) return { ok: false, err: '无文件' };
   if (typeof destDir !== 'string' || !destDir) return { ok: false, err: '需要目标目录' };
   try { fs.mkdirSync(destDir, { recursive: true }); } catch (e) { return { ok: false, err: e.message }; }
-  const audioExt = /\.(mp3|flac|wav|m4a|ogg|aac)$/i;
+  // 扩展名白名单与 AUDIO_EXT 对齐（2026-12-07 修复）：原硬编码正则漏了 .opus/.wma，拖入这两类文件被静默跳过
+  const audioExtOk = (p) => AUDIO_EXT.has(path.extname(p).toLowerCase());
   let added = 0, failed = 0;
   for (const p of paths) {
-    if (typeof p !== 'string' || !audioExt.test(p)) continue;
+    if (typeof p !== 'string' || !audioExtOk(p)) continue;
     const base = sanitizeFileName(path.basename(p));
     let out = path.join(destDir, base);
     for (let k = 1; fs.existsSync(out); k++) {
@@ -807,6 +814,37 @@ ipcMain.handle('net:artist-songs', async (_e, artistId, artistName, limit) => {
     }));
     return { tracks, total };
   } catch (e) { console.log('[net:artist-songs] failed:', e.message); return { tracks: [], total: 0 }; }
+});
+// 推荐歌单（2026-12-06）：网易云官方榜单作歌单源——个性化端点 /api/discovery/personalized 已下线（code 404 接口未找到），
+// /api/toplist 仍活着，返回官方榜单（飙升/新歌/原创/热歌…），每个榜单即一个歌单（playlist/detail 可取曲目）
+ipcMain.handle('net:rec-playlists', async () => {
+  try {
+    const j = await netJson('https://music.163.com/api/toplist');
+    const playlists = (j.list || []).slice(0, 12).map(t => ({
+      onlineId: String(t.id),
+      name: t.name || '',
+      trackCount: t.trackCount || 0,
+      updateFrequency: t.updateFrequency || '',
+      cover: t.coverImgUrl || ''
+    }));
+    return { playlists };
+  } catch (e) { console.log('[net:rec-playlists] failed:', e.message); return { playlists: [] }; }
+});
+// 歌单曲目（2026-12-06）：playlist/detail 取整单曲目，映射为应用内 track 形状（duration 毫秒）
+ipcMain.handle('net:playlist-tracks', async (_e, id) => {
+  try {
+    const j = await netJson('https://music.163.com/api/playlist/detail?id=' + encodeURIComponent(String(id)));
+    const pl = j.result || {};
+    const tracks = (pl.tracks || []).map(it => ({
+      onlineId: String(it.id),
+      trackName: it.name || '',
+      artistName: (it.artists || []).map(a => a.name).join('/'),
+      collectionName: (it.album && it.album.name) || '',
+      duration: it.duration || 0,
+      cover: (it.album && it.album.picUrl) || ''
+    }));
+    return { name: pl.name || '', tracks };
+  } catch (e) { console.log('[net:playlist-tracks] failed:', e.message); return { name: '', tracks: [] }; }
 });
 // 歌单导入：解析从网易云歌单页粘贴的歌曲列表（"歌名 - 歌手" 行 / song?id= 链接 / 歌单页全选复制文本）
 ipcMain.handle('net:import', async (_e, text) => {
@@ -996,8 +1034,17 @@ ipcMain.handle('lib:read-lrc', (_e, audioPath) => {
 // 播放 vkey 仅免费歌曲可解析（VIP 歌曲返回 104003，需登录 cookie）。
 const QQ_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 async function qqJson(url, opts) {
-  const r = await fetch(url, Object.assign({ headers: { 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/' } }, opts || {}));
-  return r.json();
+  // 15s 超时（2026-12-07 修复）：原先无超时，QQ 接口挂起时渲染层会无限等待；与 netJson 对齐。
+  // 调用方若自带 opts.signal 则优先用调用方的
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, Object.assign({
+      headers: { 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/' },
+      signal: ctrl.signal,
+    }, opts || {}));
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 // 搜索：官方 soso 接口，真分页每页 50；封面直接拼官方 CDN URL（pmid 去版本后缀）
 ipcMain.handle('qq:search', async (_e, word, page) => {
@@ -1016,7 +1063,9 @@ ipcMain.handle('qq:search', async (_e, word, page) => {
         ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + String(it.album.pmid).replace(/_\d+$/, '') + '.jpg'
         : '',
     })).filter(t => t.onlineId && t.trackName);
-    return { tracks, total: Math.max(songs.length, 0) };
+    // totalnum 是接口真总数； songs.length 只是本页条数（2026-12-07 修正）
+    const total = (j.data && j.data.song && Number(j.data.song.totalnum)) || songs.length;
+    return { tracks, total: Math.max(total, 0) };
   } catch (e) { console.log('[qq:search] failed:', e.message); return { tracks: [], total: 0 }; }
 });
 // 整曲地址：musicu.fcg vkey 直连。未登录仅免费歌可解析；带 QQ 登录 cookie 后 VIP 歌也可解析
@@ -1092,7 +1141,7 @@ async function qqLoggedIn() {
 }
 // ---- 模块级日志（handler 内部函数可能在声明点前执行，TDZ 曾致泵无声死亡）----
 function qlog(msg) {
-  try { fs.appendFileSync(path.join(__dirname, 'qq_login_debug.log'), new Date().toISOString() + ' ' + msg + '\n'); } catch {}
+  try { fs.appendFileSync(debugLogPath('qq_login_debug.log'), new Date().toISOString() + ' ' + msg + '\n'); } catch {}
   try { console.log('[QQ-AUTH] ' + msg); } catch {}
 }
 // ---- Node 会话（独立于任何页面；cookie 按域作用域，仿 Go cookiejar）----
