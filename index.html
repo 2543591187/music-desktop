@@ -440,7 +440,7 @@
   @keyframes bounce { 0%,100%{ transform: scaleY(.35);} 50%{ transform: scaleY(1);} }
   .paused .bars i { animation-play-state: paused; opacity: .5; }
 
-  /* ---------- 歌词面板（右下角浮层?---------- */
+  /* ---------- 歌词面板（右下角浮层）---------- */
   .lyric-toggle {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 7px 12px; border-radius: 10px; cursor: pointer;
@@ -962,7 +962,7 @@
     queue: [],
     favorites: JSON.parse(localStorage.getItem('mh_favs') || '[]'),
     currentIndex: -1,
-    mode: localStorage.getItem('mh_mode') || 'order',   // 播放模式三?order/one/shuffle?2026-10-25）
+    mode: localStorage.getItem('mh_mode') || 'order',   // 播放模式三态 order/one/shuffle（2026-10-25）
     artists: [], artist: null, artistSongs: [],          // 艺人搜索（2026-10-25）
     lastQuery: '',   // 每日推荐并入发现音乐（2026-12-10）：发现页默认展示每日推荐，不再自动恢复上次搜索词
     library: [],
@@ -1015,7 +1015,7 @@
   const fmt = (sec) => { sec = Math.max(0, Math.floor(sec||0)); return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0'); };
   const art = (t, px=600) => (t.artworkUrl100 || '').replace('100x100', px+'x'+px);
 
-  /* ---------- 标题?---------- */
+  /* ---------- 标题栏---------- */
   const isDesktop = typeof window.desktop !== 'undefined';
   if (isDesktop) {
     $('#tbHide').onclick = () => window.desktop.hide();
@@ -1030,7 +1030,7 @@
     $('#tbClose').style.display = 'none';
   }
 
-  /* ---------- 本地库自动重扫（2026-10-25）：主进?fs.watch 检测到文件增删 ?自动刷新列表 ---------- */
+  /* ---------- 本地库自动重扫（2026-10-25）：主进程 fs.watch 检测到文件增删 → 自动刷新列表 ---------- */
   if (isDesktop && window.desktop.onLibChanged) {
     window.desktop.onLibChanged((d) => {
       if (!d || d.dir !== S.libDir || !Array.isArray(d.tracks)) return;
@@ -1089,7 +1089,7 @@
     S.timerActive = false; S.timerEnd = null; S.timerNotify = null;
     persistSession(); render(); toast('已取消定时');
   }
-  // 监听取消按钮（动态渲染时绑定�?
+  // 监听取消按钮（动态渲染时绑定）?
   document.addEventListener('click', (e) => {
     if (e.target.id === 'cancelTimer') cancelTimer();
   });
@@ -1177,17 +1177,17 @@
     if (nv >= 4 && !isFav(t)) { toggleFav(t); toast('评分 ≥4 星，已自动加入收藏'); }
   }
   function persistHistory() { try { localStorage.setItem('mh_history', JSON.stringify(S.history)); } catch {} }
-  // 会话保存 1s 防抖（2026-10-24）：大歌单频繁切歌时每次全量写整个队?JSON（数�?KB?
+  // 会话保存 1s 防抖（2026-10-24）：大歌单频繁切歌时每次全量写整个队列 JSON（数十 KB）
   let _sessTimer = null;
   function persistSessionNow() { try { localStorage.setItem('mh_session', JSON.stringify({ q: S.queue, i: S.currentIndex })); } catch {} }
   function persistSession() {
     if (_sessTimer) return;
     _sessTimer = setTimeout(() => { _sessTimer = null; persistSessionNow(); }, 1000);
   }
-  // 窗口关闭（用户点 X �?主进�?win.close()）时 flush 未落的会话，防丢
+  // 窗口关闭（用户点 X → 主进程 win.close()）时 flush 未落的会话，防丢
   window.addEventListener('pagehide', () => { if (_sessTimer) { clearTimeout(_sessTimer); _sessTimer = null; persistSessionNow(); } });
-  // 封面回填（2026-10-22）：旧版本歌单同?粘贴导入的歌曲没有封面字段，
-  // 启动时按网易云数?onlineId 批量拉取并写回（队列/收藏/我的歌单/历史 全部副本�?
+  // 封面回填（2026-10-22）：旧版本歌单同步粘贴导入的歌曲没有封面字段，
+  // 启动时按网易云数字 onlineId 批量拉取并写回（队列/收藏/我的歌单/历史 全部副本）
   async function backfillCovers() {
     try {
       if (!window.desktop || !window.desktop.netSongDetails) return;
@@ -1214,7 +1214,7 @@
         try { localStorage.setItem('mh_favs', JSON.stringify(S.favorites)); } catch {}
         persistMyPl();
         persistHistory();
-        // 正在播放的曲目同步刷?banner/托盘封面（自动播放续播早于回填完成，彼时还没有封面）
+        // 正在播放的曲目同步刷新 banner/托盘封面（自动播放续播早于回填完成，彼时还没有封面）
         const cur = S.queue[S.currentIndex];
         if (cur && coverOf(cur)) {
           $('#npCover').src = cur.artworkUrl100 ? art(cur) : coverOf(cur).replace('100x100', '600x600');
@@ -1262,12 +1262,12 @@
     const pct = d.total ? ' ' + Math.min(100, Math.round(d.received / d.total * 100)) + '%' : '';
     if (!dlProgEl || !dlProgEl.isConnected) dlProgEl = toast('?' + d.name + ' ' + mb + 'MB' + pct);
     else dlProgEl.textContent = '?' + d.name + ' ' + mb + 'MB' + pct;
-    // 批量下载面板同步百分比（2026-10-25，按文件名精确匹配当前项�?
+    // 批量下载面板同步百分比（2026-10-25，按文件名精确匹配当前项）?
     const it = typeof dlItems !== 'undefined' ? dlItems.find(x => !x.done && x.file && x.file === d.name) : null;
     if (it && d.total) { it.pct = Math.min(100, Math.round(d.received / d.total * 100)); renderDlPanel(); }
   });
 
-  /* ---------- 批量下载（2026-10-25）：选择模式多??依次解析+下载（串行，进度面板 + 可取消） ---------- */
+  /* ---------- 批量下载（2026-10-25）：选择模式多选 → 依次解析+下载（串行，进度面板 + 可取消） ---------- */
   let dlBusy = false, dlCancel = false, dlItems = [];
   function renderDlPanel() {
     const p = $('#dlPanel');
@@ -1324,7 +1324,7 @@
     dlBusy = false;
     S.dlSel.clear(); S.dlSelect = false;
     render();
-    setTimeout(() => { if (!dlBusy) renderDlPanel(); }, 60000);   // 面板 60s 后自动收�?
+    setTimeout(() => { if (!dlBusy) renderDlPanel(); }, 60000);   // 面板 60s 后自动收起
     toast('批量下载完成：' + ok + ' ' + (fail ? '，失败 ' + fail + ' ' : ''), ok ? 'ok' : 'err');
   }
 
@@ -1414,7 +1414,7 @@
     if (m) m.classList.remove('show');
   }
 
-  /* ---------- 行模?---------- */
+  /* ---------- 行模板---------- */
   function rowHTML(t, i, extra = {}) {
     const active = S.currentIndex >= 0 && S.queue[S.currentIndex] && tid(S.queue[S.currentIndex]) === tid(t);
     const playing = active && !audio.paused;
@@ -1474,7 +1474,7 @@
     if (!S.stats.playCounts) S.stats.playCounts = {};
     S.stats.playCounts[key] = (S.stats.playCounts[key] || 0) + 1;
     regAdd(t);
-    // 记录播放时间（最�?100 条）
+    // 记录播放时间（最多 100 条）
     if (!S.stats.history) S.stats.history = [];
     S.stats.history.unshift({ t: now, track: key, name: t.trackName || '', artist: t.artistName || '' });
     if (S.stats.history.length > 100) S.stats.history = S.stats.history.slice(0, 100);
@@ -1552,7 +1552,7 @@
   function getStats() {
     const sc = S.stats.playCounts || {};
     const songs = [];
-    // 从队?收藏/历史中提取曲目信�?
+    // 从队列/收藏/历史中提取曲目信息
     const trackMap = new Map();
     (S.queue || []).forEach(t => { if (t && t.trackName) trackMap.set(t.trackName || t.onlineId || '', t); });
     (S.favorites || []).forEach(t => { if (t && t.trackName) trackMap.set(t.trackName || t.onlineId || '', t); });
@@ -1637,7 +1637,7 @@
   /* ---------- 渲染 ---------- */
   const root = $('#viewRoot');
   function render() {
-    // 持久化计时器容器：在 clear root 之前保存引用，之后恢�?
+    // 持久化计时器容器：在 clear root 之前保存引用，之后恢复
     let savedTimer = null;
     if (window._timerContainer) {
       savedTimer = window._timerContainer;
@@ -1680,7 +1680,7 @@
           ? 'ℹ️ 这里支持<b>整首在线播放</b>（网易云公开接口，免 key）。点「全部播放」从第一首连播'
           : 'ℹ️ 桌面版支持整首在线播放（网页版仅部分功能）';
         root.appendChild(banner);
-        if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源�?
+        if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源）?
           const aRow = document.createElement('div');
           aRow.className = 'chips';
           const lab = document.createElement('span');
@@ -1763,7 +1763,7 @@
           chips.className = 'recent-chips';
           chips.style.display = 'flex';
           const alist = [...albums.values()];
-          chips.innerHTML = alist.map((a, i) => `<span class="chip album-chip" data-album="${i}" title="查看专辑">💿 ${esc(a.name)} � ${a.tracks.length} 首</span>`).join('');
+          chips.innerHTML = alist.map((a, i) => `<span class="chip album-chip" data-album="${i}" title="查看专辑">💿 ${esc(a.name)} · ${a.tracks.length} 首</span>`).join('');
           root.appendChild(chips);
           chips.querySelectorAll('[data-album]').forEach(b => {
             b.onclick = () => {
@@ -1789,7 +1789,7 @@
     else if (S.view === 'album') {   // 专辑视图（2026-12-10）：按专辑聚合浏览
       const al = S.album;
       $('#viewTitle').textContent = '专辑';
-      $('#viewSub').textContent = al ? `${al.name}${al.artist ? ' � ' + al.artist : ''} � ${al.tracks.length} 首` : '';
+      $('#viewSub').textContent = al ? `${al.name}${al.artist ? ' · ' + al.artist : ''} · ${al.tracks.length} 首` : '';
       if (!al) { showEmpty('💿', '未找到专辑'); }
       else {
         const back = document.createElement('button');
@@ -1857,7 +1857,7 @@
     else if (S.view === 'library') {
       $('#viewTitle').textContent = '本地音乐';
       if (S.library.length) {
-        // —?本地库筛选框（2026-10-25）—�?
+        // —— 本地库筛选框（2026-10-25）——
         const fw = document.createElement('div');
         fw.className = 'lib-filter-wrap';
         fw.innerHTML = '<input id="libFilter" placeholder="按歌名 / 文件夹筛选" spellcheck="false" value="' + esc(S.libFilter) + '">';
@@ -1984,7 +1984,7 @@
         root.appendChild(banner);
       }
       if (S.queue.length) {
-        // ——?批量下载选择工具行（2026-10-25）—�?
+        // —— 批量下载选择工具行（2026-10-25）——
         const tools = document.createElement('div');
         tools.className = 'queue-tools';
         const onlineSel = S.queue.filter(t => S.dlSel.has(t) && isOnline(t)).length;
@@ -2017,7 +2017,7 @@
     else if (S.view === 'playlist') {
       $('#viewTitle').textContent = '网易云歌单';
       $('#viewSub').textContent = (S.playlist.length ? `${S.playlist.length} 首` : '登录同步或粘贴导入') + syncTag(S.lastSyncAt.ne);   // #1
-      // ——?登录同步�?——?
+      // —— 登录同步区 ——
       const authBox = document.createElement('div');
       authBox.className = 'auth-box';
       const st = S.auth || { loggedIn: false, name: '' };
@@ -2077,7 +2077,7 @@
       impBtn.textContent = '📋 从网易云粘贴导入';
       impBtn.onclick = () => $('#importModal').classList.add('show');
       root.appendChild(impBtn);
-      // 导出按钮（已导入歌单�?
+      // 导出按钮（已导入歌单）?
       if (S.playlist.length) {
         const exportRow = document.createElement('div');
         exportRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;';
@@ -2114,7 +2114,7 @@
       $('#viewTitle').textContent = 'QQ 音乐歌单';
       $('#viewSub').textContent = (S.qqOpenPlaylist ? esc(S.qqOpenPlaylist.name) + ` · ${S.qqPlaylist.length} 首` : (S.qqPlaylist.length ? `${S.qqPlaylist.length} 首` : '登录后同步你的 QQ 音乐歌单')) + syncTag(S.lastSyncAt.qq);   // #1
       const qst = S.qqAuth || { loggedIn: false };
-      // ——?登录同步�?——?
+      // —— 登录同步区 ——
       const authBox = document.createElement('div');
       authBox.className = 'auth-box';
       if (qst.loggedIn) {
@@ -2167,7 +2167,7 @@
         hint.textContent = '点「同步我的歌单」，把你 QQ 音乐创建的歌单拉到这里';
         root.appendChild(hint);
       }
-      // ——?已打开的歌单曲�?——?
+      // —— 已打开的歌单页 ——
       if (S.qqPlaylist.length) {
         const back = document.createElement('button');
         back.className = 'more-btn pl-import-btn';
@@ -2275,7 +2275,7 @@
             <div class="pl-count">${pl.tracks.length} 首 · <span class="pl-load">点开…</span></div>
             <button class="pl-menu" title="歌单操作">⋯</button>`;
           c.onclick = () => { S.myOpenPl = pl; render(); };
-          // —?歌单管理菜单（2026-10-25）：重命?/ 清空 / 删除（二次点击确认）—�?
+          // —— 歌单管理菜单（2026-10-25）：重命名 / 清空 / 删除（二次点击确认）——
           c.querySelector('.pl-menu').onclick = (e) => {
             e.stopPropagation();
             const oldM = c.querySelector('.pl-menu-m');
@@ -2499,7 +2499,7 @@
         // === 首次渲染：创建完整持久化 DOM ===
         window._timerContainer = document.createElement('div');
         window._timerContainer.style.cssText = 'display:flex;flex-direction:column;gap:16px;max-width:500px;align-items:center;';
-        // 构建 roll 数字�?
+        // 构建 roll 数字柱
         const rollContainer = document.createElement('div');
         rollContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;font-size:64px;font-weight:900;letter-spacing:2px;';
         rollContainer.id = 'rollContainer';
@@ -2589,7 +2589,7 @@
           renderWakeStatus();
         };
         renderWakeStatus();
-        // 初始化所有数字柱在位�?0
+        // 初始化所有数字柱归位 0
         for (let i = 0; i < 6; i++) {
           const el = document.getElementById('rd' + i);
           if (el) el.querySelector('.roll-digit').style.transform = 'translateY(0)';
@@ -2610,7 +2610,7 @@
           presetRow.appendChild(btn);
         });
         selCard.appendChild(presetRow);
-        // 自定义时�?
+        // 自定义时间
         const customRow = document.createElement('div');
         customRow.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;';
         const minInput = document.createElement('input');
@@ -2653,11 +2653,11 @@
         if (rollC) rollC.style.display = 'none';
         if (descEl) descEl.style.display = 'none';
       }
-      // 确保插入?root
+      // 确保插入 root
       if (!root.contains(window._timerContainer)) {
         root.appendChild(window._timerContainer);
       }
-    // 恢复持久化计时器容器（在 view 分支之后统一恢复�?
+    // 恢复持久化计时器容器（在 view 分支之后统一恢复）?
   }  // 闭合 timer 分支（view 分发链结束）
     if (S.view === 'export') {
       // 导出面板（2026-11-15）
@@ -2741,7 +2741,7 @@
         if (e.target.closest('[data-act="dl"]')) { downloadTrack(t); return; }
         if (e.target.closest('[data-act="pl"]')) { openPlAdd(t); return; }
         if (isQueue && S.dlSelect) {
-          // 选择模式：点?= 勾?取消（用于批量下载）
+          // 选择模式：点击 = 勾选/取消（用于批量下载）
           if (S.dlSel.has(t)) S.dlSel.delete(t); else S.dlSel.add(t);
           render();
           return;
@@ -2769,7 +2769,7 @@
           const idxEl = rowEl.querySelector('.idx');
           if (idxEl) idxEl.innerHTML = '<input type="checkbox" class="row-sel" ' + (sel ? 'checked' : '') + ' title="勾选后批量下载">';
         }
-        // —?拖拽排序（2026-10-25）：选择模式下禁用拖?——?
+        // —— 拖拽排序（2026-10-25）：选择模式下禁用拖拽 ——
         if (!S.dlSelect) {
           rowEl.draggable = true;
           rowEl.style.cursor = 'grab';
@@ -2777,14 +2777,14 @@
       }
     });
     if (isQueue && !S.dlSelect) {
-      // ——?队列拖拽排序：dragstart/dragover/drop 委托到列表（2026-10-25）—�?
+      // —— 队列拖拽排序：dragstart/dragover/drop 委托到列表（2026-10-25）——
       let dragFrom = -1;
       const clearMarks = () => list.querySelectorAll('.drag-src, .drag-over, .drag-over-b')
         .forEach(el => el.classList.remove('drag-src', 'drag-over', 'drag-over-b'));
       list.addEventListener('dragstart', (e) => {
         const rowEl = e.target.closest ? e.target.closest('.row') : null;
         if (!rowEl) return;
-        if (e.target.closest('.act')) { e.preventDefault(); return; }   // 从按钮上不起�?
+        if (e.target.closest('.act')) { e.preventDefault(); return; }   // 从按钮上不起拖
         dragFrom = +rowEl.dataset.idx;
         rowEl.classList.add('drag-src');
         e.dataTransfer.effectAllowed = 'move';
@@ -2814,7 +2814,7 @@
         const idx = +rowEl.dataset.idx;
         const before = rowEl.dataset.dropBefore !== 'false';
         let to = before ? idx : idx + 1;
-        if (to === from || to === from + 1) return;   // 落点等价原位，不�?
+        if (to === from || to === from + 1) return;   // 落点等价原位，不动
         const curTid = (S.currentIndex >= 0 && S.queue[S.currentIndex]) ? tid(S.queue[S.currentIndex]) : null;
         const item = S.queue.splice(from, 1)[0];
         let finalTo = (from < to) ? to - 1 : to;
@@ -2829,10 +2829,10 @@
     }
   }
 
-  /* ---------- 当前渲染列表（全部播放用�?---------- */
+  /* ---------- 当前渲染列表（全部播放用）?---------- */
   let curList = [];
 
-  /* ---------- toast 提示（替�?alert：alert 会阻塞整个渲染器进程�?---------- */
+  /* ---------- toast 提示（替代 alert：alert 会阻塞整个渲染器进程）---------- */
   function toast(msg, kind) {
     const wrap = document.getElementById('toastWrap');
     if (!wrap) { console.log('[toast]', msg); return null; }
@@ -2867,7 +2867,7 @@
     render();
   }
 
-  // 全部播放：把当前视图整页列表放入队列并从第一首开�?
+  // 全部播放：把当前视图整页列表放入队列并从第一首开始
   $('#playAllBtn').onclick = () => {
     if (!curList.length) { toast('歌单是空的', 'err'); return; }
     const seen = new Set();
@@ -3096,7 +3096,7 @@
     }).catch(() => toast('歌单加载失败', 'err'));
   }
 
-  // 播放地址解析：主音源失败时自动回退到另一平台（歌�?歌手匹配），VIP 锁定的歌经常另一平台能放
+  // 播放地址解析：主音源失败时自动回退到另一平台（歌名+歌手匹配），VIP 锁定的歌经常另一平台能放
   async function resolvePlayUrl(t) {
     const tryOne = async (src, id) => {
       try {
@@ -3105,7 +3105,7 @@
     };
     let url = await tryOne(t.source, t.onlineId);
     if (url) return { url, id: t.onlineId, src: t.source, fallback: false };
-    // 回退：拿「歌�?歌手」去另一个平台搜，取歌手+歌名都匹配的第一�?
+    // 回退：拿「歌名+歌手」去另一个平台搜，取歌手+歌名都匹配的第一首
     const fallbackSrc = t.source === 'qq' ? 'ne' : 'qq';
     const q = (t.trackName + ' ' + (t.artistName || '')).trim().slice(0, 50);
     let res = null;
@@ -3146,7 +3146,7 @@
     render();
   }
 
-  // 统一 audio.play() 入口：被拒（解码失败/自动播放限制）时同样走自动跳�?
+  // 统一 audio.play() 入口：被拒（解码失败/自动播放限制）时同样走自动跳过
   function startAudio(t) {
     audio.volume = (+$('#volume').value) / 100;
     audio.playbackRate = S.rate;
@@ -3155,7 +3155,7 @@
       // 只在该歌曲仍是当前歌曲时才处理，避免快速切歌时的误杀
       if (S.currentIndex >= 0 && S.queue[S.currentIndex] && tid(S.queue[S.currentIndex]) === tid(t)) {
         if (e && e.name === 'NotAllowedError') {
-          // 自动播放被拦（如启动时会话恢复尚无用户手势）：首次点击窗口恢�?
+          // 自动播放被拦（如启动时会话恢复尚无用户手势）：首次点击窗口恢复
           toast('点一下窗口即可继续播放');
           const once = () => { audio.play().catch(() => {}); };
           window.addEventListener('pointerdown', once, { once: true });
@@ -3183,7 +3183,7 @@
     const cov = coverOf(t);
     $('#npCover').src = cov ? (t.artworkUrl100 ? art(t) : cov.replace('100x100', '600x600')) : '';
     $('#npCover').style.visibility = cov ? 'visible' : 'hidden';
-    updateMediaMeta(t);   // 系统媒体控制元数据（任务�?锁屏进度条）?
+    updateMediaMeta(t);   // 系统媒体控制元数据（任务栏/锁屏进度条）
     pushMiniState();      // 迷你窗同步（2026-10-25）
     render();
     if (isOnline(t)) {
@@ -3198,10 +3198,10 @@
       }
       // 解析整曲地址（网易云 / QQ 音乐 CDN，免 key）；主音源失败自动回退另一平台
       const r = await resolvePlayUrl(t);
-      // 等待期间用户已切�??放弃本次解析结果
+      // 等待期间用户已切换，放弃本次解析结果
       if (S.currentIndex < 0 || !S.queue[S.currentIndex] || tid(S.queue[S.currentIndex]) !== tid(t)) return;
       if (!r.url) {
-        loadLyric(t);   // 没声音也先尽力加载歌�?
+        loadLyric(t);   // 没声音也先尽力加载歌词
         const msg = (t.source === 'qq' && S.qqAuth && !S.qqAuth.loggedIn)
           ? '该歌曲需要登录 QQ 音乐才能播放（网易云也没有可播的音源）。请先到「QQ 音乐歌单」页点「登录 QQ 音乐」扫码'
           : '未取到该歌曲的播放地址（两个平台都试过了），可能暂不可用';
@@ -3223,13 +3223,13 @@
       startAudio(t);
     } else {
       loadLyric(t);   // 本地文件歌词
-      // Windows 反斜杠必须转 /，否�?file:// URL ?%5C 导致加载失败（error 4?2026-10-25 E2E 发现音乐?
+      // Windows 反斜杠必须转 /，否则 file:// URL 带 %5C 导致加载失败（error 4，2026-10-25 E2E 发现）
       audio.src = t.previewUrl || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
       startAudio(t);
     }
   }
 
-  // 会话恢复�?2026-10-21）：切回队列视图并从上次位置续播（若被自动播放策略拦下，首次点击窗口恢复�?
+  // 会话恢复（2026-10-21）：切回队列视图并从上次位置续播（若被自动播放策略拦下，首次点击窗口恢复）
   function resumeFromSession() {
     const t = S.queue[S.currentIndex];
     if (!t) { render(); return; }
@@ -3398,7 +3398,7 @@
   audioEv('playing', () => {
     document.querySelector('#playIc path').setAttribute('d', PAUSE_PATH);
     document.getElementById('playBtn').title = '暂停';
-    if (ms) { try { ms.playbackState = 'playing'; } catch {} }   // 手动同步：窗口被遮挡?Chromium 不自动同?playbackState
+    if (ms) { try { ms.playbackState = 'playing'; } catch {} }   // 手动同步：窗口被遮挡时 Chromium 不自动同步 playbackState
     pushMiniState();
     sendTray();
     updatePlayingRow();   // 2026-11-28：只更新当前行图标，不做全量 render
@@ -3418,14 +3418,14 @@
   });
   audioEv('timeupdate', () => {
     highlightLyric();
-    // A-B 循环（2026-10-25）：过了 B 点自动跳�?A
+    // A-B 循环（2026-10-25）：过了 B 点自动跳回 A
     if (S.abB > S.abA && !audio.paused && audio.currentTime >= S.abB) {
       audio.currentTime = S.abA;
       audio.play().catch(() => {});
     }
   });
-  // 进度?时间?100ms 定时器刷新（rAF 在窗口不可见时被浏览器节流，后台听歌进度会卡死；
-  // 定时器后台至?1Hz 触发，窗口可见时 10Hz 足够平滑�?
+  // 进度/时间每 100ms 定时器刷新（rAF 在窗口不可见时被浏览器节流，后台听歌进度会卡死；
+  // 定时器后台至少 1Hz 触发，窗口可见时 10Hz 足够平滑
   setInterval(() => {
     if (audio.duration) {
       const p = audio.currentTime / audio.duration * 100;
@@ -3433,12 +3433,12 @@
       $('#progKnob').style.left = p + '%';
       $('#curTime').textContent = fmt(audio.currentTime);
       $('#totTime').textContent = fmt(audio.duration);
-      // Media Session 进度?s 节流，供任务�?锁屏进度条）
+      // Media Session 进度 2s 节流，供任务栏/锁屏进度条）
       if (ms && ms.setPositionState && Date.now() - _msPosAt > 2000) {
         _msPosAt = Date.now();
         try { ms.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: audio.currentTime }); } catch {}
       }
-      // 迷你窗进度同步（2026-10-25）s 节流，仅播放中有进度时推?
+      // 迷你窗进度同步（2026-10-25）1s 节流，仅播放中有进度时推送
       if (isDesktop && window.desktop.miniState && audio.currentTime > 0 && Date.now() - _miniPushAt > 1000) {
         _miniPushAt = Date.now();
         pushMiniState();
@@ -3477,9 +3477,9 @@
     }
   }, 100);
   audioEv('error', () => {
-    if (!audio.currentSrc) return;   // 停播/切歌重置?src 触发?error 忽略
+    if (!audio.currentSrc) return;   // 停播/切歌重置 src 触发 error 忽略
     const m = { 1: '加载被中止', 2: '网络错误', 3: '解码失败', 4: '媒体不受支持/无版权' }[(audio.error && audio.error.code) || 0] || '未知错误';
-    // CDN 播放地址有时效（126 CDN）：已解析过的在线歌曲出??清掉旧地址重新解析重试一次（2026-10-24）
+    // CDN 播放地址有时效（126 CDN）：已解析过的在线歌曲出错时清掉旧地址重新解析重试一次（2026-10-24）
     const t = (S.currentIndex >= 0 && S.queue[S.currentIndex]) || null;
     if (t && isOnline(t) && t._resolvedUrl && !t._urlRetry) {
       t._urlRetry = true;
@@ -3494,8 +3494,8 @@
   audioEv('loadedmetadata', () => { $('#totTime').textContent = fmt(audio.duration); });
 
   /* ---------- Media Session：系统媒体键 + 任务栏媒体控制（2026-10-24）----------
-     Chromium 把页面媒体会话注册进 Windows SMTC：硬?播放/暂停/上一首?下一首?快进快退
-     按键由系统路由到本应用，任务�?锁屏显示带封?标题的媒体按钮?     处理器直接复用现有播放逻辑（与界面按钮完全同路径），零新增依赖?*/
+     Chromium 把页面媒体会话注册进 Windows SMTC：硬件播放/暂停/上一首/下一首/快进快退
+     按键由系统路由到本应用，任务栏/锁屏显示带封面标题的媒体按钮；处理器直接复用现有播放逻辑（与界面按钮完全同路径），零新增依赖 */
   const ms = ('mediaSession' in navigator) ? navigator.mediaSession : null;
   let _msPosAt = 0;
   if (ms) {
@@ -3514,7 +3514,7 @@
     try {
       const cov = coverOf(t);
       const artUrl = cov ? (t.artworkUrl100 ? art(t) : cov.replace('100x100', '600x600')) : '';
-      // artwork 必须?http(s) 绝对地址；本地文件无在线封面则不?artwork
+      // artwork 必须是 http(s) 绝对地址；本地文件无在线封面则不设 artwork
       const m = new MediaMetadata({
         title: t.trackName || '未知标题',
         artist: (t.artistName || '') + (t.collectionName ? ' · ' + t.collectionName : ''),
@@ -3965,7 +3965,7 @@
       `<div class="lyric-line${l.time >= 0 ? ' seek' : ''}" data-i="${i}" ${l.time >= 0 ? `data-t="${l.time.toFixed(3)}"` : ''} title="${l.time >= 0 ? '点击跳转到这里' : ''}">${l.time < 0 ? `<span class="lyric-meta">${esc(l.text)}</span>` : esc(l.text) + (tmap[l.time.toFixed(3)] ? `<div class="lyric-trans">${esc(tmap[l.time.toFixed(3)])}</div>` : '')}</div>`
     ).join('');
     lyricPanel.classList.add('show');
-    // 切歌后定位到当前句（不管是否暂停），不再每次从顶部开?
+    // 切歌后定位到当前句（不管是否暂停），不再每次从顶部开始
     const ct = audio.currentTime + off;   // 含歌词偏移（#7）
     let i0 = 0;
     for (let i = lyricLines.length - 1; i >= 0; i--) { if (lyricLines[i].time >= 0 && lyricLines[i].time <= ct) { i0 = i; break; } }
@@ -3994,7 +3994,7 @@
     if (lyricFullOn) highlightLyricFull();   // 全屏歌词同步（2026-11-21）
   }
 
-  // 点击歌词�?，跳转到该句起点（暂停中也允许点，点了自动起播�?
+  // 点击歌词行，跳转到该句起点（暂停中也允许点，点了自动起播）
   lyricPanel.addEventListener('click', (e) => {
     // 歌词偏移按钮（#7，2026-11-20）
     const offBtn = e.target.closest('.lyric-offbtn');
@@ -4245,9 +4245,9 @@
     if (!n) setTimeout(() => importModal.classList.remove('show'), 1200);
   };
 
-  /* ---------- 搜索（发现音乐：网易�?/ QQ 音乐，均�?key 整首在线播放?--------- */
+  /* ---------- 搜索（发现音乐：网易云 / QQ 音乐，均免 key 整首在线播放）--------- */
   const PAGE_SIZE = 50;
-  let src = localStorage.getItem('mh_src') || 'ne';   // 'ne' 网易?| 'qq' QQ 音乐
+  let src = localStorage.getItem('mh_src') || 'ne';   // 'ne' 网易云 | 'qq' QQ 音乐
   function setSrc(s) {
     src = (s === 'qq') ? 'qq' : 'ne';
     localStorage.setItem('mh_src', src);
@@ -4262,7 +4262,7 @@
     };
   });
   setSrc(src);
-  /* ---------- 最近搜索（2026-10-25）：最�?8 条，点击即搜 ---------- */
+  /* ---------- 最近搜索（2026-10-25）：最近 8 条，点击即搜 ---------- */
   function renderRecentChips() {
     const box = $('#recentChips');
     if (!box) return;
@@ -4317,12 +4317,12 @@
       if (audio.paused) audio.play().catch(() => {});
     }
   });
-  // 全局热键 ，主进程发 mini:toggle ，渲染层打开/关闭迷你�?
+  // 全局热键 Ctrl+Shift+M：主进程发 mini:toggle，渲染层打开/关闭迷你窗
   if (isDesktop && window.desktop.miniToggle) {
     window.desktop.onMiniToggle(() => { window.desktop.miniToggle(); });
   }
 
-  // 艺人页（2026-10-25）：点艺?chip ，拉最近歌曲列�?
+  // 艺人页（2026-10-25）：点艺人 chip，拉最近歌曲列表
   function goDiscover() {
     S.view = 'discover';
     document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'discover'));
@@ -4394,7 +4394,7 @@
       if (!loadMore) S.total = total;
       const seen = new Set(S.results.map(t => tid(t)));
       tracks.forEach(t => { if (!seen.has(tid(t))) { S.results.push(t); seen.add(tid(t)); } });
-      // 网易云歌?total 是真实总数；QQ 接口无总数，按「满页且有更多」判�?
+      // 网易云歌单 total 是真实总数；QQ 接口无总数，按「满页且有更多」判断
       S.hasMore = (src === 'qq') ? (tracks.length >= PAGE_SIZE) : (S.results.length < total && tracks.length > 0);
       if (S.hasMore) S.page++;
     } catch (e) {
@@ -4485,7 +4485,7 @@
     } catch { if (my === sugSeq) hideSug(); }
   }
 
-  // 快捷键：空格播放/暂停，Ctrl+，，，F5/F6 切歌（避免和输入框冲突；F5 被拦截，不会刷新页面�?
+  // 快捷键：空格播放/暂停，Ctrl+←/→，F5/F6 切歌（避免和输入框冲突；F5 被拦截，不会刷新页面）?
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -4558,7 +4558,7 @@
   let qrSource = 'ne';
   let qrCountdownTimer = null;
   const stopQrCountdown = () => { if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; } if (qrCountdown) qrCountdown.textContent = ''; };
-  // 倒计时：让用户预知码什么时候换新（服务端会话寿�?~120s，实?11:23:17，1:25:17 ret=65，
+  // 倒计时：让用户预知码什么时候换新（服务端会话寿命 ~120s；实测 11:23:17、1:25:17 时 ret=65）
   const startQrCountdown = (sec) => {
     if (!qrCountdown) return;
     stopQrCountdown();
@@ -4591,7 +4591,7 @@
       qrModal.classList.add('show');
       qrErr.style.display = 'none';
       qrImgWrap.style.opacity = '1'; // ，新码到达：恢复完整显示（可能刚从死帧压暗状态恢复）
-      // 标题/提示必须跟着实际收到的码走（防触发路径不同导致标题与码不匹配�?
+      // 标题/提示必须跟着实际收到的码走（防触发路径不同导致标题与码不匹配）?
       qrSource = data.qq ? 'qq' : 'ne';
       const t = $('#qrTitle'), tip = $('#qrTip');
       if (data.qq) {
@@ -4607,14 +4607,14 @@
       img.src = data.img || (data.type === 'img' ? data.src : data.dataUrl);
       qrImgWrap.innerHTML = '';
       qrImgWrap.appendChild(img);
-      // QQ：每收到一张新码都重启 ~120s 倒计时（服务端会话实测寿?~120s），并显示手动换码按�?
+      // QQ：每收到一张新码都重启 ~120s 倒计时（服务端会话实测寿命 ~120s），并显示手动换码按钮
       if (qrSource === 'qq') { startQrCountdown(118); if (qrRefreshBtn) qrRefreshBtn.style.display = 'block'; }
       else { if (qrRefreshBtn) qrRefreshBtn.style.display = 'none'; }
     });
     if (window.desktop.onQrError) window.desktop.onQrError((msg) => {
       qrErr.textContent = msg;
       qrErr.style.display = 'block';
-      qrImgWrap.style.opacity = '0.3'; // ，报错（换?过期）时压暗旧图：防止扫到已失效的死�?
+      qrImgWrap.style.opacity = '0.3'; // 错误（换码/过期）时压暗旧图：防止扫到已失效的死码
     });
     if (window.desktop.onQrRestore) window.desktop.onQrRestore(() => {
       qrImgWrap.style.opacity = '1'; // ，帧回到活码状态：恢复显示
@@ -4635,9 +4635,9 @@
       if (st && st.loggedIn) {
         S.qqAuth = { loggedIn: true };
         closeQr();
-        // 登录成功 登录成功?跳到 QQ 歌单视图 + 自动同步一次（不依赖当前在哪个视图�?
+        // 登录成功：跳到 QQ 歌单视图 + 自动同步一次（不依赖当前在哪个视图）
         S.view = 'qqplaylist';
-        S._qqAutoSyncDone = false;   // 允许每次登录都自动同步一?
+        S._qqAutoSyncDone = false;   // 允许每次登录都自动同步一次
         render();
         doQQSync();
       } else {
@@ -4657,7 +4657,7 @@
       S.syncedPlaylists = res.playlists || [];
       S.lastSyncAt.ne = Date.now(); persistSyncAt();   // #1
       if (!S.syncedPlaylists.length) {
-        // 接口可能都下线了，退回粘贴导�?
+        // 接口可能都下线了，退回粘贴导入
         S.syncedPlaylists = [];
       }
     } catch { S.syncedPlaylists = []; }
@@ -4703,7 +4703,7 @@
       }
     } catch { if (span) span.textContent = '加载失败'; }
   }
-  // 上一次已知的登录态，用于判断"刚刚扫码成功"，只自动同步一�?
+  // 上一次已知的登录态，用于判断"刚刚扫码成功"，只自动同步一次
   let lastAuthLogged = !!(S.auth && S.auth.loggedIn);
   if (window.desktop.onAuthChanged) {
     window.desktop.onAuthChanged((st) => {
@@ -4711,23 +4711,23 @@
       S.auth = st || { loggedIn: false, name: '' };
       // 登录态变化一律重绘当前视图（不再只限歌单页）
       render();
-      // 扫码成功且此前未登录 ，切到歌单页并自动同步一�?
+      // 扫码成功且此前未登录 → 切到歌单页并自动同步一次
       if (nowLogged && !lastAuthLogged && !S._authAutoSyncDone) {
         S._authAutoSyncDone = true;
         if (S.view !== 'playlist') { S.view = 'playlist'; render(); }
         doSyncPlaylists();
       }
-      // 登出 登出?重置，允许下次再自动同步
+      // 登出：登录态重置，允许下次再自动同步
       if (!nowLogged) { S._authAutoSyncDone = false; S.syncedPlaylists = []; }
       lastAuthLogged = nowLogged;
     });
   }
 
-  /* ---------- 初始�?---------- */
+  /* ---------- 初始化 ---------- */
   (async () => {
     try { const st = await window.desktop.authStatus(); if (st) S.auth = st; } catch (e) { console.error('[boot] net auth status failed', e); }
     try { if (window.desktop.qqAuthStatus) { const st = await window.desktop.qqAuthStatus(); if (st) S.qqAuth = st; } } catch (e) { console.error('[boot] qq auth status failed', e); }
-    // 会话恢复�?2026-10-21）：有上次播放队?，直接恢复队列并从上次位置续播；否则恢复搜索词
+    // 会话恢复（2026-10-21）：有上次播放队列，直接恢复队列并从上次位置续播；否则恢复搜索词
     let restored = false;
     try {
       const sess = JSON.parse(localStorage.getItem('mh_session') || 'null');
