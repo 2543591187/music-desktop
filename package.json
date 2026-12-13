@@ -64,7 +64,8 @@
     "ws": "^8.18.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "music-metadata": "^13.4.0"
   },
   "allowScripts": {
     "electron-winstaller@5.4.0": true,

@@ -1495,8 +1495,8 @@
           ? '<div class="cover local-ic"></div>'
           : `<img class="cover" src="${(t.artworkUrl100 || t.cover || '').replace('100x100','200x200')}" loading="lazy" alt="" draggable="false" onerror="this.style.visibility='hidden'">`}
         <div class="t-name" title="${esc(t.trackName)}">${esc(t.trackName)}</div>
-        <div class="t-artist">${local ? '本地文件' : (t.artistIds && t.artistIds[0] ? '<span class="artist-link" data-act="artist">' + esc(t.artistName || '') + '</span>' : esc(t.artistName || ''))}</div>
-        <div class="t-album">${local ? (t.folder ? esc(t.folder) : '本地') : (t.collectionName ? `<span class="album-link" data-act="album" title="查看专辑">${esc(t.collectionName)}</span>` : '')}${extra.dup ? '<span class="dup-badge" title="疑似重复文件">重复</span>' : ''}</div>
+        <div class="t-artist">${local ? (t.artistName ? esc(t.artistName) : '本地文件') : (t.artistIds && t.artistIds[0] ? '<span class="artist-link" data-act="artist">' + esc(t.artistName || '') + '</span>' : esc(t.artistName || ''))}</div>
+        <div class="t-album">${local ? (t.album ? esc(t.album) : (t.folder ? esc(t.folder) : '本地')) : (t.collectionName ? `<span class="album-link" data-act="album" title="查看专辑">${esc(t.collectionName)}</span>` : '')}${extra.dup ? '<span class="dup-badge" title="疑似重复文件">重复</span>' : ''}</div>
         <div class="t-dur">${local ? '' : fmt(isOnline(t) ? (t.duration / 1000) : (t.trackTimeMillis / 1000))}</div>
         <div class="act">
           <span class="rate" title="评分（点亮星数，再点取消）">${[1, 2, 3, 4, 5].map(n => `<i data-star="${n}" class="${(S.ratings[tid(t)] || 0) >= n ? 'on' : ''}">★</i>`).join('')}</span>

@@ -655,6 +655,26 @@ function libTrack(p, folder) {
   const m = p.name.replace(/\.[^.]+$/, '');
   return { path: p.path, trackName: m, folder };
 }
+/* ---- 本地库标签读取（2026-12-13）：music-metadata 读 ID3/FLAC 标签富化 artistName/album；按 path+mtime 缓存，watch 重扫不重复解析未变文件 ---- */
+const mm = require('music-metadata');
+const tagCache = new Map();
+async function enrichTags(tracks) {
+  for (const t of tracks) {
+    try {
+      const st = fs.statSync(t.path);
+      let c = tagCache.get(t.path);
+      if (!c || c.mtime !== st.mtimeMs) {
+        const m = await mm.parseFile(t.path, { duration: false });
+        const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
+        c = { mtime: st.mtimeMs, artist, album: m.common.album || '' };
+        tagCache.set(t.path, c);
+      }
+      if (c.artist) t.artistName = c.artist;
+      if (c.album) t.album = c.album;
+    } catch { /* 解析失败保留文件名兜底 */ }
+  }
+  return tracks;
+}
 /* ---- 本地库自动重扫（2026-10-25）：fs.watch（Windows 递归监听）+ 1.5s 防抖 → lib:changed 推送渲染端 ---- */
 let libWatcher = null, libWatchDir = null, libWatchTimer = null;
 function stopLibWatch() {
@@ -675,6 +695,7 @@ function startLibWatch(dir) {
         try {
           if (!libWatchDir || !fs.existsSync(libWatchDir)) return;
           const tracks = (await scanMusicDir(libWatchDir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+          await enrichTags(tracks);
           if (win && !win.isDestroyed()) win.webContents.send('lib:changed', { dir: libWatchDir, tracks });
         } catch (e) { console.log('[lib:watch] rescan failed:', e.message); }
       }, 1500);
@@ -691,12 +712,14 @@ ipcMain.handle('lib:open-folder', async () => {
   if (res.canceled || !res.filePaths[0]) return null;
   const dir = res.filePaths[0];
   const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  await enrichTags(tracks);
   startLibWatch(dir);
   return { dir, tracks };
 });
 ipcMain.handle('lib:scan', async (_e, dir) => {
   if (typeof dir !== 'string' || !fs.existsSync(dir)) return null;
   const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  await enrichTags(tracks);
   startLibWatch(dir);
   return { dir, tracks };
 });
@@ -720,6 +743,7 @@ ipcMain.handle('lib:import-files', async (_e, paths, destDir) => {
     catch (e) { failed++; console.log('[lib:import] copy failed:', p, e.message); }
   }
   const tracks = (await scanMusicDir(destDir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  await enrichTags(tracks);
   startLibWatch(destDir);
   return { ok: true, added, failed, dir: destDir, tracks };
 });
