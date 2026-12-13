@@ -670,6 +670,17 @@ ipcMain.handle('dir:pick', async () => {
   if (res.canceled || !res.filePaths[0]) return null;
   return res.filePaths[0];
 });
+// 歌单封面图片选择（2026-12-10）：返回 base64 dataURL（≤2MB）
+ipcMain.handle('file:pick-image', async () => {
+  const res = await dialog.showOpenDialog(win, { title: '选择封面图片', properties: ['openFile'], filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'] }] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  try {
+    const buf = fs.readFileSync(res.filePaths[0]);
+    if (buf.length > 2 * 1024 * 1024) return { ok: false, err: '图片超过 2MB，请换一张' };
+    const ext = (String(res.filePaths[0]).match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) || [, 'png'])[1].toLowerCase();
+    return { ok: true, dataUrl: `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${buf.toString('base64')}` };
+  } catch (e) { return { ok: false, err: '读取图片失败：' + e.message }; }
+});
 ipcMain.handle('net:download', async (e, opt) => {
   opt = opt || {};
   const url = String(opt.url || '');
@@ -771,6 +782,7 @@ ipcMain.handle('net:search', async (_e, word, page, num) => {
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
+      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
       collectionName: (it.album && it.album.name) || '',
       duration: it.duration || 0,
       cover: coverMap[it.id] || '',
@@ -808,6 +820,7 @@ ipcMain.handle('net:artist-songs', async (_e, artistId, artistName, limit) => {
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
+      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
       collectionName: (it.album && it.album.name) || '',
       duration: it.duration || 0,
       cover: coverMap[it.id] || '',
@@ -839,6 +852,7 @@ ipcMain.handle('net:playlist-tracks', async (_e, id) => {
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
+      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
       collectionName: (it.album && it.album.name) || '',
       duration: it.duration || 0,
       cover: (it.album && it.album.picUrl) || ''

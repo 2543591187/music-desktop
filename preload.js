@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('desktop', {
   readLrc: (p) => ipcRenderer.invoke('lib:read-lrc', p),
   // 下载到本地（2026-10-21）
   pickDownloadDir: () => ipcRenderer.invoke('dir:pick'),
+  pickImage: () => ipcRenderer.invoke('file:pick-image'),   // 歌单封面（2026-12-10）
   netDownload: (url, dir, name) => ipcRenderer.invoke('net:download', { url, dir, name }),
   onDlProgress: (cb) => ipcRenderer.on('dl:progress', (_e, d) => cb(d)),
   // 托盘（2026-10-21）

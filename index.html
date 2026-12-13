@@ -230,6 +230,30 @@
   .ah-meta { display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
   .ah-back { align-self: flex-start; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
   .ah-back:hover { color: var(--text); }
+  /* —— 2026-12-10 新功能：搜索联想 / 评分 / 去重 / 专辑 / 封面 —— */
+  .side-search { position: relative; }
+  .search-sug { position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.45); z-index: 80; overflow: hidden; }
+  .sg-item { display: flex; gap: 8px; align-items: center; padding: 7px 10px; cursor: pointer; font-size: 12px; }
+  .sg-item:hover, .sg-item.sel { background: rgba(255,255,255,.08); }
+  .sg-tag { flex: none; font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 5px; }
+  .sg-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sg-artist { flex: none; font-size: 11px; color: var(--muted); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rate { display: inline-flex; gap: 1px; margin-right: 4px; cursor: pointer; vertical-align: middle; }
+  .rate i { font-style: normal; font-size: 12px; color: #4a4a56; line-height: 1; padding: 2px 1px; }
+  .rate i.on { color: #f6c344; }
+  .rate i:hover { color: #f6c344; }
+  .dup-badge { font-size: 10px; color: #ffb454; border: 1px solid rgba(255,180,84,.5); border-radius: 6px; padding: 0 5px; margin-left: 6px; }
+  .album-link { cursor: pointer; }
+  .artist-link { cursor: pointer; }
+  .artist-link:hover { color: var(--text); text-decoration: underline; }
+  .album-link:hover { color: var(--text); text-decoration: underline; }
+  .album-head { display: flex; gap: 16px; align-items: center; margin: 10px 0 16px; flex-wrap: wrap; }
+  .album-cover { width: 96px; height: 96px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.06); flex: none; }
+  .album-info { flex: 1; min-width: 160px; }
+  .album-name { font-size: 18px; font-weight: 700; }
+  .album-artist { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .album-count { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .album-chip { cursor: pointer; }
   .artist-chip { display: inline-flex; align-items: center; gap: 5px; }
   .artist-chip img { width: 18px; height: 18px; border-radius: 50%; background: #222; object-fit: cover; }
   .lyric-trans { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
@@ -708,6 +732,7 @@
       <div class="side-search">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="searchInput" placeholder="搜索歌曲 / 艺人 / 专辑…" spellcheck="false">
+        <div id="searchSug" class="search-sug" style="display:none"></div>
       </div>
       <div class="recent-chips" id="recentChips" style="display:none"></div>
       <div class="src-toggle">
@@ -724,10 +749,6 @@
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.6-9.2-9A5.2 5.2 0 0 1 12 6.5 5.2 5.2 0 0 1 21.2 11C19 15.4 12 20 12 20z"/></svg>
           我的收藏
           <span class="badge" id="favBadge">0</span>
-        </div>
-        <div class="nav-item" data-view="recommend">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z"/><path d="M19 15l.9 2.6L22.5 18l-2.6.9L19 21.5l-.9-2.6L15.5 18l2.6-.9z"/></svg>
-          每日推荐
         </div>
         <div class="nav-item" data-view="library">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18v14H3z" rx="2"/><path d="M8 12h8M8 9h8M8 15h5"/></svg>
@@ -943,7 +964,7 @@
     currentIndex: -1,
     mode: localStorage.getItem('mh_mode') || 'order',   // 播放模式三?order/one/shuffle?2026-10-25）
     artists: [], artist: null, artistSongs: [],          // 艺人搜索（2026-10-25）
-    lastQuery: localStorage.getItem('mh_lastq') || '',
+    lastQuery: '',   // 每日推荐并入发现音乐（2026-12-10）：发现页默认展示每日推荐，不再自动恢复上次搜索词
     library: [],
     libDir: '',
     page: 1,
@@ -968,6 +989,11 @@
     recent: JSON.parse(localStorage.getItem('mh_recent') || '[]'),       // 最近搜索（2026-10-25）
     abA: 0, abB: 0,                                                      // A-B 循环点（2026-10-25，不持久化）
     stats: JSON.parse(localStorage.getItem('mh_stats') || '{}'),         // 播放统计（2026-11-15）
+    ratings: JSON.parse(localStorage.getItem('mh_ratings') || '{}'),      // 歌曲评分 1-5 星（2026-12-10）
+    trackReg: JSON.parse(localStorage.getItem('mh_trackreg') || '{}'),
+    favSort: localStorage.getItem('mh_favsort') === 'rating' ? 'rating' : 'default',  // 收藏排序（2026-12-10）
+    hideDup: localStorage.getItem('mh_hidedup') === '1',                  // 本地库隐藏重复（2026-12-10）
+    album: null, albumFrom: null,                                         // 专辑视图（2026-12-10）
     timerEnd: null,                                                       // 定时器到期时间戳（2026-11-15）
     timerActive: false,                                                  // 定时是否激活（2026-11-15）
     timerNotify: null,                                                   // 定时通知命令（2026-11-15）
@@ -1085,6 +1111,12 @@
   const tid = (t) => t.trackId || t.onlineId || t.path;   // 曲目唯一标识
   const coverOf = (t) => t.artworkUrl100 || t.cover || '';
   const isOnline = (t) => !!t.onlineId;
+  // 种子注册表（2026-12-11）：从已知对象充实体填充注册表，智能歌单立即可用
+  try {
+    (S.history || []).forEach(h => { if (h && h.t) { const id = tid(h.t); if (id && !S.trackReg[id]) S.trackReg[id] = Object.assign({}, h.t, { _ts: h.at || Date.now() }); } });
+    (S.myPlaylists || []).forEach(pl => (pl.tracks || []).forEach(t => { const id = tid(t); if (id && !S.trackReg[id]) S.trackReg[id] = Object.assign({}, t, { _ts: Date.now() }); }));
+    persistTrackReg();
+  } catch {}
 
   function isFav(t) { return S.favorites.some(f => tid(f) === tid(t)); }
   function toggleFav(t) {
@@ -1097,6 +1129,53 @@
 
   /* ---------- 持久化：播放历史 / 我的歌单 / 会话队列（2026-10-21）--------- */
   function persistMyPl() { try { localStorage.setItem('mh_mypls', JSON.stringify(S.myPlaylists)); } catch {} }
+  function persistRatings() { try { localStorage.setItem('mh_ratings', JSON.stringify(S.ratings)); } catch {} }
+  // —— 歌曲评分（2026-12-10）：1-5 星本地持久化；评分 ≥4 星自动加入收藏 ——
+  function persistTrackReg() { try { localStorage.setItem('mh_trackreg', JSON.stringify(S.trackReg)); } catch {} }
+  function regAdd(t) {
+    if (!t) return;
+    const id = tid(t); if (!id) return;
+    S.trackReg[id] = Object.assign({}, t, { _ts: Date.now() });
+    const ks = Object.keys(S.trackReg);
+    if (ks.length > 450) { ks.sort((a, c) => (S.trackReg[a]._ts || 0) - (S.trackReg[c]._ts || 0)); ks.slice(0, ks.length - 350).forEach(x => delete S.trackReg[x]); }
+    persistTrackReg();
+  }
+  const SMART_DEFS = [
+    { kind: 'recent', name: '最近播放', icon: '🕒' },
+    { kind: 'most', name: '我常听的', icon: '🔥' },
+    { kind: 'rated', name: '高分歌曲', icon: '⭐' },
+  ];
+  function smartTracks(kind) {
+    if (kind === 'recent') return (S.history || []).map(h => h.t).filter(Boolean).slice(0, 30);
+    if (kind === 'most') {
+      const pc = (S.stats && S.stats.playCounts) || {};
+      const keys = Object.keys(pc).sort((x, y) => pc[y] - pc[x]);
+      const out = []; const seen = new Set();
+      for (const key of keys) { if (out.length >= 30) break;
+        let found = null;
+        for (const id in S.trackReg) { const e = S.trackReg[id]; if ((e.onlineId && String(e.onlineId) === String(key)) || (e.trackName && e.trackName === key)) { found = e; break; } }
+        if (found && !seen.has(tid(found))) { seen.add(tid(found)); out.push(found); } }
+      return out;
+    }
+    if (kind === 'rated') {
+      const rt = S.ratings || {};
+      const ids = Object.keys(rt).filter(id => rt[id] >= 3).sort((x, y) => rt[y] - rt[x]);
+      const out = [];
+      for (const id of ids) { if (out.length >= 30) break; const e = S.trackReg[id]; if (e) out.push(e); }
+      return out;
+    }
+    return [];
+  }
+  function setRating(t, n, rowEl) {
+    regAdd(t);
+    const id = tid(t);
+    const cur = S.ratings[id] || 0;
+    if (cur === n) delete S.ratings[id]; else S.ratings[id] = n;
+    persistRatings();
+    const nv = S.ratings[id] || 0;
+    if (rowEl) rowEl.querySelectorAll('.rate i').forEach(el => el.classList.toggle('on', +el.dataset.star <= nv));
+    if (nv >= 4 && !isFav(t)) { toggleFav(t); toast('评分 ≥4 星，已自动加入收藏'); }
+  }
   function persistHistory() { try { localStorage.setItem('mh_history', JSON.stringify(S.history)); } catch {} }
   // 会话保存 1s 防抖（2026-10-24）：大歌单频繁切歌时每次全量写整个队?JSON（数�?KB?
   let _sessTimer = null;
@@ -1351,10 +1430,11 @@
           ? '<div class="cover local-ic"></div>'
           : `<img class="cover" src="${(t.artworkUrl100 || t.cover || '').replace('100x100','200x200')}" loading="lazy" alt="" draggable="false" onerror="this.style.visibility='hidden'">`}
         <div class="t-name" title="${esc(t.trackName)}">${esc(t.trackName)}</div>
-        <div class="t-artist">${local ? '本地文件' : esc(t.artistName || '')}</div>
-        <div class="t-album">${local ? (t.folder ? esc(t.folder) : '本地') : esc(t.collectionName || '')}</div>
+        <div class="t-artist">${local ? '本地文件' : (t.artistIds && t.artistIds[0] ? '<span class="artist-link" data-act="artist">' + esc(t.artistName || '') + '</span>' : esc(t.artistName || ''))}</div>
+        <div class="t-album">${local ? (t.folder ? esc(t.folder) : '本地') : (t.collectionName ? `<span class="album-link" data-act="album" title="查看专辑">${esc(t.collectionName)}</span>` : '')}${extra.dup ? '<span class="dup-badge" title="疑似重复文件">重复</span>' : ''}</div>
         <div class="t-dur">${local ? '' : fmt(isOnline(t) ? (t.duration / 1000) : (t.trackTimeMillis / 1000))}</div>
         <div class="act">
+          <span class="rate" title="评分（点亮星数，再点取消）">${[1, 2, 3, 4, 5].map(n => `<i data-star="${n}" class="${(S.ratings[tid(t)] || 0) >= n ? 'on' : ''}">★</i>`).join('')}</span>
           <button class="icon-btn" data-act="fav" title="${fav ? '取消收藏' : '收藏'}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.6-9.2-9A5.2 5.2 0 0 1 12 6.5 5.2 5.2 0 0 1 21.2 11C19 15.4 12 20 12 20z"/></svg>
           </button>
@@ -1393,6 +1473,7 @@
     const now = Date.now();
     if (!S.stats.playCounts) S.stats.playCounts = {};
     S.stats.playCounts[key] = (S.stats.playCounts[key] || 0) + 1;
+    regAdd(t);
     // 记录播放时间（最�?100 条）
     if (!S.stats.history) S.stats.history = [];
     S.stats.history.unshift({ t: now, track: key, name: t.trackName || '', artist: t.artistName || '' });
@@ -1414,6 +1495,18 @@
     downloadFile('music-hub-stats-' + Date.now() + '.json', json, 'application/json');
     toast('📊 统计已导出');
   }
+  function applyBackup(data) {
+    if (!data || typeof data !== 'object') { toast('备份格式无效', 'err'); return; }
+    if (Array.isArray(data.favorites)) { S.favorites = data.favorites; try { localStorage.setItem('mh_favs', JSON.stringify(S.favorites)); } catch {} }
+    if (Array.isArray(data.history)) { S.history = data.history; try { localStorage.setItem('mh_history', JSON.stringify(S.history)); } catch {} }
+    if (Array.isArray(data.playlists)) { S.myPlaylists = data.playlists; try { localStorage.setItem('mh_mypls', JSON.stringify(S.myPlaylists)); } catch {} }
+    if (data.stats && typeof data.stats === 'object') { S.stats = data.stats; try { localStorage.setItem('mh_stats', JSON.stringify(S.stats)); } catch {} }
+    if (Array.isArray(data.library)) { S.library = data.library; }
+    if (data.ratings && typeof data.ratings === 'object') { S.ratings = data.ratings; try { localStorage.setItem('mh_ratings', JSON.stringify(S.ratings)); } catch {} }
+    S.myOpenPl = null; S.smartOpen = null; S.album = null;
+    render();
+    toast('备份已恢复');
+  }
   function exportAllData() {
     const allData = {
       exportedAt: new Date().toISOString(),
@@ -1422,6 +1515,7 @@
       playlists: S.myPlaylists || [],
       stats: S.stats || {},
       library: S.library || [],
+      ratings: S.ratings || {},
     };
     downloadFile('music-hub-backup-' + Date.now() + '.json', JSON.stringify(allData, null, 2), 'application/json');
     toast('全部数据已导出');
@@ -1563,66 +1657,82 @@
 
     if (S.view === 'discover') {
       $('#viewTitle').textContent = '发现音乐';
-      $('#viewSub').textContent = S.lastQuery ? `「${S.lastQuery}」· ${S.results.length} 首` : '输入关键词开始搜索，整首在线播放';
-      // 说明横幅
-      const banner = document.createElement('div');
-      banner.className = 'fulltrack-banner';
-      banner.innerHTML = isDesktop
-        ? 'ℹ️ 这里支持<b>整首在线播放</b>（网易云公开接口，免 key）。点「全部播放」从第一首连播'
-        : 'ℹ️ 桌面版支持整首在线播放（网页版仅部分功能）';
-      root.appendChild(banner);
-      if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源�?
-        const aRow = document.createElement('div');
-        aRow.className = 'chips';
-        const lab = document.createElement('span');
-        lab.style.cssText = 'font-size:12px;color:var(--muted);align-self:center;margin-right:2px';
-        lab.textContent = '艺人页（';
-        aRow.appendChild(lab);
-        S.artists.forEach(a => {
-          const c = document.createElement('span');
-          c.className = 'chip artist-chip';
-          c.innerHTML = (a.avatar ? `<img src="${a.avatar}" onerror="this.style.display='none'">` : '') + esc(a.name);
-          c.onclick = () => openArtist(a);
-          aRow.appendChild(c);
-        });
-        root.appendChild(aRow);
-      }
-      if (S.lastQuery) {
-        const chips = document.createElement('div');
-        chips.className = 'chips';
-        ['周杰伦-晴天'].forEach(q => {
-          const c = document.createElement('span');
-          c.className = 'chip'; c.textContent = q;
-          c.onclick = () => doSearch(q);
-          chips.appendChild(c);
-        });
-        root.appendChild(chips);
-      }
-      if (S.results.length) {
-        root.appendChild(listHead());
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = S.results.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list);
-        root.appendChild(list);
-        curList = S.results;
-        if (S.hasMore) {
-          const more = document.createElement('button');
-          more.className = 'more-btn';
-          more.textContent = S._searching ? '正在加载更多…' : '加载更多…';
-          more.onclick = () => doSearch(S.lastQuery, true);
-          root.appendChild(more);
-        }
-      } else if (S._searching) {
-        const skel = document.createElement('div');
-        skel.className = 'list';
-        skel.innerHTML = Array.from({ length: 8 }).map(() =>
-          '<div class="row skel"><span class="idx"></span><div class="skel-rect"></div><div class="skel-line"></div><div class="skel-line s2"></div><div class="skel-line s3"></div></div>').join('');
-        root.appendChild(skel);
-      } else if (S.lastQuery) {
-        showEmpty('🔍', `没有找到与「${esc(S.lastQuery)}」相关的歌曲，换个词试试？`);
+      if (!S.lastQuery) {
+        // 每日推荐并入发现音乐（2026-12-10）：无搜索词时展示每日推荐
+        renderRecommendInto();
       } else {
-        showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>数据来自网易云公开解析接口（免费、无需密钥）');
+        $('#viewSub').textContent = `「${S.lastQuery}」· ${S.results.length} 首`;
+        // 返回每日推荐（2026-12-10）：搜索态一键回到发现页默认推荐
+        const backRec = document.createElement('button');
+        backRec.className = 'ah-back';
+        backRec.textContent = '← 返回每日推荐';
+        backRec.style.marginBottom = '10px';
+        backRec.onclick = () => {
+          S.lastQuery = '';
+          S.results = []; S.artists = []; S.hasMore = false; S._searching = false;
+          render();
+        };
+        root.appendChild(backRec);
+        // 说明横幅
+        const banner = document.createElement('div');
+        banner.className = 'fulltrack-banner';
+        banner.innerHTML = isDesktop
+          ? 'ℹ️ 这里支持<b>整首在线播放</b>（网易云公开接口，免 key）。点「全部播放」从第一首连播'
+          : 'ℹ️ 桌面版支持整首在线播放（网页版仅部分功能）';
+        root.appendChild(banner);
+        if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源�?
+          const aRow = document.createElement('div');
+          aRow.className = 'chips';
+          const lab = document.createElement('span');
+          lab.style.cssText = 'font-size:12px;color:var(--muted);align-self:center;margin-right:2px';
+          lab.textContent = '艺人页（';
+          aRow.appendChild(lab);
+          S.artists.forEach(a => {
+            const c = document.createElement('span');
+            c.className = 'chip artist-chip';
+            c.innerHTML = (a.avatar ? `<img src="${a.avatar}" onerror="this.style.display='none'">` : '') + esc(a.name);
+            c.onclick = () => openArtist(a);
+            aRow.appendChild(c);
+          });
+          root.appendChild(aRow);
+        }
+        if (S.lastQuery) {
+          const chips = document.createElement('div');
+          chips.className = 'chips';
+          ['周杰伦-晴天'].forEach(q => {
+            const c = document.createElement('span');
+            c.className = 'chip'; c.textContent = q;
+            c.onclick = () => doSearch(q);
+            chips.appendChild(c);
+          });
+          root.appendChild(chips);
+        }
+        if (S.results.length) {
+          root.appendChild(listHead());
+          const list = document.createElement('div');
+          list.className = 'list';
+          list.innerHTML = S.results.map((t, i) => rowHTML(t, i)).join('');
+          wireList(list);
+          root.appendChild(list);
+          curList = S.results;
+          if (S.hasMore) {
+            const more = document.createElement('button');
+            more.className = 'more-btn';
+            more.textContent = S._searching ? '正在加载更多…' : '加载更多…';
+            more.onclick = () => doSearch(S.lastQuery, true);
+            root.appendChild(more);
+          }
+        } else if (S._searching) {
+          const skel = document.createElement('div');
+          skel.className = 'list';
+          skel.innerHTML = Array.from({ length: 8 }).map(() =>
+            '<div class="row skel"><span class="idx"></span><div class="skel-rect"></div><div class="skel-line"></div><div class="skel-line s2"></div><div class="skel-line s3"></div></div>').join('');
+          root.appendChild(skel);
+        } else if (S.lastQuery) {
+          showEmpty('🔍', `没有找到与「${esc(S.lastQuery)}」相关的歌曲，换个词试试？`);
+        } else {
+          showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>数据来自网易云公开解析接口（免费、无需密钥）');
+        }
       }
     }
     else if (S.view === 'artist') {   // 艺人页（2026-10-25）
@@ -1639,7 +1749,32 @@
       root.appendChild(head);
       const backEl = head.querySelector('#artistBack');
       if (backEl) backEl.onclick = () => { S.artist = null; S.artistSongs = []; goDiscover(); };
+      // 艺人专辑芯片（2026-12-10）：按专辑聚合已加载歌曲，点击进专辑视图
       if (n) {
+        const albums = new Map();
+        S.artistSongs.forEach(t => {
+          const an = String(t.collectionName || '').trim();
+          if (!an) return;
+          if (!albums.has(an)) albums.set(an, { name: an, artist: (S.artist && S.artist.name) || '', tracks: [] });
+          albums.get(an).tracks.push(t);
+        });
+        if (albums.size) {
+          const chips = document.createElement('div');
+          chips.className = 'recent-chips';
+          chips.style.display = 'flex';
+          const alist = [...albums.values()];
+          chips.innerHTML = alist.map((a, i) => `<span class="chip album-chip" data-album="${i}" title="查看专辑">💿 ${esc(a.name)} � ${a.tracks.length} 首</span>`).join('');
+          root.appendChild(chips);
+          chips.querySelectorAll('[data-album]').forEach(b => {
+            b.onclick = () => {
+              const a = alist[+b.dataset.album];
+              S.album = { name: a.name, artist: a.artist, tracks: a.tracks };
+              S.albumFrom = 'artist';
+              S.view = 'album';
+              render();
+            };
+          });
+        }
         root.appendChild(listHead());
         const list = document.createElement('div');
         list.className = 'list';
@@ -1651,16 +1786,72 @@
         showEmpty('🎤', '没拿到这位艺人的歌曲列表，稍后再试');
       }
     }
+    else if (S.view === 'album') {   // 专辑视图（2026-12-10）：按专辑聚合浏览
+      const al = S.album;
+      $('#viewTitle').textContent = '专辑';
+      $('#viewSub').textContent = al ? `${al.name}${al.artist ? ' � ' + al.artist : ''} � ${al.tracks.length} 首` : '';
+      if (!al) { showEmpty('💿', '未找到专辑'); }
+      else {
+        const back = document.createElement('button');
+        back.className = 'ah-back';
+        back.textContent = '← 返回';
+        back.onclick = () => { S.album = null; S.view = (S.albumFrom === 'artist' && S.artist) ? 'artist' : 'discover'; render(); };
+        root.appendChild(back);
+        const head = document.createElement('div');
+        head.className = 'album-head';
+        const cvT = al.tracks.find(t => coverOf(t));
+        const cvUrl = cvT ? coverOf(cvT).replace('100x100', '300x300') : '';
+        head.innerHTML = (cvUrl ? `<img class="album-cover" src="${esc(cvUrl)}" onerror="this.style.visibility='hidden'">` : '<div class="album-cover local-ic"></div>')
+          + `<div class="album-info"><div class="album-name">${esc(al.name)}</div><div class="album-artist">${esc(al.artist || '')}</div><div class="album-count">${al.tracks.length} 首</div></div>`;
+        const playBtn = document.createElement('button');
+        playBtn.className = 'auth-btn';
+        playBtn.textContent = '▶ 全部播放';
+        playBtn.disabled = !al.tracks.length;
+        playBtn.onclick = () => { if (!al.tracks.length) return; S.queue = al.tracks.slice(); S.currentIndex = 0; loadAndPlay(S.queue[0]); render(); };
+        const searchBtn = document.createElement('button');
+        searchBtn.className = 'auth-btn';
+        searchBtn.textContent = '🔍 在平台搜索';
+        searchBtn.onclick = () => doSearch(al.name);
+        head.appendChild(playBtn);
+        head.appendChild(searchBtn);
+        root.appendChild(head);
+        if (al.tracks.length) {
+          root.appendChild(listHead());
+          const list = document.createElement('div');
+          list.className = 'list';
+          list.innerHTML = al.tracks.map((t, i) => rowHTML(t, i)).join('');
+          wireList(list, al.tracks);
+          root.appendChild(list);
+          curList = al.tracks;
+        } else showEmpty('💿', '当前数据里只有这一首<br>点「在平台搜索」加载更多');
+      }
+    }
     else if (S.view === 'favorites') {
       $('#viewTitle').textContent = '我的收藏';
       $('#viewSub').textContent = `${S.favorites.length} 首`;
       if (S.favorites.length) {
+        // 排序条（2026-12-10）：默认 / 按评分
+        const sbar = document.createElement('div');
+        sbar.className = 'queue-tools';
+        sbar.innerHTML = [['default', '☰ 默认'], ['rating', '⭐ 按评分']].map(([g, label]) =>
+          '<button class="auth-btn' + (S.favSort === g ? ' primary' : '') + '" data-fs="' + g + '">' + label + '</button>').join('');
+        root.appendChild(sbar);
+        sbar.querySelectorAll('[data-fs]').forEach(b => {
+          b.onclick = () => {
+            S.favSort = b.dataset.fs;
+            try { localStorage.setItem('mh_favsort', S.favSort); } catch {}
+            render();
+          };
+        });
+        const favArr = S.favSort === 'rating'
+          ? S.favorites.slice().sort((a, b) => (S.ratings[tid(b)] || 0) - (S.ratings[tid(a)] || 0))
+          : S.favorites;
         const list = document.createElement('div');
         list.className = 'list';
-        list.innerHTML = S.favorites.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, S.favorites);
+        list.innerHTML = favArr.map((t, i) => rowHTML(t, i)).join('');
+        wireList(list, favArr);
         root.appendChild(list);
-        curList = S.favorites;
+        curList = favArr;
       } else showEmpty('💗', '还没有收藏<br>点击歌曲右侧的 💗 图标即可收藏');
     }
     else if (S.view === 'library') {
@@ -1680,7 +1871,18 @@
         };
         root.appendChild(fw);
         const fterm = S.libFilter.trim().toLowerCase();
-        const shown = fterm ? S.library.filter(t => ((t.trackName || '') + ' ' + (t.folder || '')).toLowerCase().includes(fterm)) : S.library;
+        const shown0 = fterm ? S.library.filter(t => ((t.trackName || '') + ' ' + (t.folder || '')).toLowerCase().includes(fterm)) : S.library;
+        // —— 重复检测（2026-12-10）：按歌名归一化（去尾部序号/扩展名/大小写）分组，≥2 首标「重复」 ——
+        const dupMap = new Map();
+        S.library.forEach(t => {
+          const key = String(t.trackName || '').trim().toLowerCase().replace(/\s*\(\d+\)\s*$/, '').replace(/\.(mp3|flac|m4a|wav|ape|ogg|wma|opus|aac|wma)$/i, '');
+          if (!dupMap.has(key)) dupMap.set(key, []);
+          dupMap.get(key).push(t);
+        });
+        const dupSet = new Set();
+        let dupCount = 0;
+        dupMap.forEach(arr => { if (arr.length >= 2) { dupCount += arr.length; arr.forEach(t => dupSet.add(t)); } });
+        const shown = S.hideDup ? shown0.filter(t => !dupSet.has(t)) : shown0;
         $('#viewSub').textContent = S.libDir ? `${shown.length}${fterm ? '/' : ''}${S.library.length}${fterm ? '（筛选中）' : ''} · ${S.libDir}` : '选择文件夹后整首播放';
         // —— 分组栏（2026-12-07）：不分组 / 按文件夹 / 按艺人（文件名「艺人 - 歌名」启发式）——
         const gbar = document.createElement('div');
@@ -1695,12 +1897,21 @@
             render();
           };
         });
+        // 隐藏重复开关（2026-12-10）
+        if (dupSet.size) {
+          const dupBtn = document.createElement('button');
+          dupBtn.className = 'auth-btn' + (S.hideDup ? ' primary' : '');
+          dupBtn.style.marginLeft = '8px';
+          dupBtn.textContent = S.hideDup ? `🧹 显示全部（已隐藏 ${dupCount} 首重复）` : `🧹 隐藏重复（${dupCount} 首）`;
+          dupBtn.onclick = () => { S.hideDup = !S.hideDup; try { localStorage.setItem('mh_hidedup', S.hideDup ? '1' : '0'); } catch {} render(); };
+          gbar.appendChild(dupBtn);
+        }
         if (shown.length) {
           const list = document.createElement('div');
           list.className = 'list';
           if (S.libGroup === 'none') {
             root.appendChild(listHead());
-            list.innerHTML = shown.map((t, i) => rowHTML(t, S.library.indexOf(t))).join('');
+            list.innerHTML = shown.map((t, i) => rowHTML(t, S.library.indexOf(t), { dup: dupSet.has(t) })).join('');
           } else {
             // 分组：按所选维度聚合 → 组内数量降序 → 组头（名称+数量+▶播放该组）+ 行（2026-12-07）。
             // 本地曲无标签元数据，艺人维度只能从文件名「艺人 - 歌名」启发式猜测，匹配不到的归「未知艺人」
@@ -1731,7 +1942,7 @@
               list.appendChild(head);
               tracks.forEach(t => {
                 const tmp = document.createElement('div');
-                tmp.innerHTML = rowHTML(t, S.library.indexOf(t));
+                tmp.innerHTML = rowHTML(t, S.library.indexOf(t), { dup: dupSet.has(t) });
                 list.appendChild(tmp.firstChild);
               });
             });
@@ -1751,98 +1962,6 @@
         if (isDesktop) btn.onclick = pickLibFolder;
         root.appendChild(btn);
         showEmpty('📁', '选择你电脑上的音乐文件夹<br>支持 mp3 / flac / m4a / wav / ogg / opus，可整首播放并拖动进队列');
-      }
-    }
-    else if (S.view === 'recommend') {
-      // —— 每日推荐（2026-12-06）：收藏/历史艺人为种子，日期定种子选 20 首，🎲 换一批 ——
-      const today = new Date().toISOString().slice(0, 10);
-      $('#viewTitle').textContent = '每日推荐';
-      const rec = ensureRecommend(false);
-      const sel = S._recPlSel;
-      // 当前展示批次：歌单选中的曲目 > 推荐批次（batchIdx 回看，2026-12-07）
-      const shown = sel ? sel.list : recShownList(rec);
-      const ready = rec.date === today && shown.length && !rec.building;
-      $('#viewSub').textContent = sel ? `${sel.name} · ${sel.list.length} 首` : (ready ? `${shown.length} 首` : '生成中…');
-      const tools = document.createElement('div');
-      tools.className = 'queue-tools';
-      const nb = sel ? 0 : (rec.batches || []).length;
-      const bi = rec.batchIdx || 0;
-      tools.innerHTML =
-        '<button class="auth-btn primary" id="recPlayAll">▶ 全部播放</button>'
-        + '<button class="auth-btn" id="recFavAll">💗 收藏全部</button>'
-        + '<button class="auth-btn" id="recReroll">🎲 换一批</button>'
-        + (nb ? '<button class="auth-btn" id="recBatchPrev"' + (bi >= nb ? ' disabled' : '') + '>◀ 上一批</button>'
-             + '<span class="auth-hint" style="margin:0">第 ' + (nb - bi + 1) + ' / ' + (nb + 1) + ' 批</span>'
-             + '<button class="auth-btn" id="recBatchNext"' + (bi <= 0 ? ' disabled' : '') + '>下一批 ▶</button>' : '')
-        + '<span class="auth-hint" style="margin:0">根据你的收藏与播放历史生成，当天固定</span>';
-      root.appendChild(tools);
-      tools.querySelector('#recReroll').onclick = () => { ensureRecommend(true); render(); };
-      if (nb) {
-        // 批次回看：◀ 往旧批走（batchIdx+1），▶ 回最新批（batchIdx-1）（2026-12-07）
-        tools.querySelector('#recBatchPrev').onclick = () => { rec.batchIdx = Math.min((rec.batchIdx || 0) + 1, nb); persistRec(); render(); };
-        tools.querySelector('#recBatchNext').onclick = () => { rec.batchIdx = Math.max((rec.batchIdx || 0) - 1, 0); persistRec(); render(); };
-      }
-      tools.querySelector('#recPlayAll').onclick = () => {
-        const arr = shown;
-        if (!arr.length) { toast('暂无推荐曲目', 'err'); return; }
-        const seen = new Set();
-        S.queue = arr.filter(t => { const id = tid(t); if (seen.has(id)) return false; seen.add(id); return true; });
-        S.currentIndex = 0;
-        loadAndPlay(S.queue[0]);
-        render();
-      };
-      // 收藏全部：未收藏的推荐曲批量入库（2026-12-07）
-      tools.querySelector('#recFavAll').onclick = () => {
-        if (!shown.length) { toast('暂无推荐曲目', 'err'); return; }
-        let n = 0;
-        shown.forEach(t => { if (!isFav(t)) { S.favorites.push(t); n++; } });
-        if (n) {
-          try { localStorage.setItem('mh_favs', JSON.stringify(S.favorites)); } catch {}
-          const fb = $('#favBadge'); if (fb) fb.textContent = S.favorites.length;
-        }
-        toast(n ? '💗 已收藏 ' + n + ' 首' : '这批都已经收藏过了');
-        render();
-      };
-      // —— 推荐歌单（网易云官方榜单，2026-12-06）——
-      ensureRecPlaylists();
-      const strip = document.createElement('div');
-      strip.className = 'rec-pl-strip';
-      const pls = (S._recPl && S._recPl.list) || [];
-      strip.innerHTML = pls.length
-        ? pls.map(p => `
-          <div class="rec-pl-card" data-pid="${esc(p.onlineId)}">
-            <img src="${esc(p.cover)}" loading="lazy" onerror="this.style.visibility='hidden'" alt="">
-            <div class="rec-pl-name">${esc(p.name)}</div>
-            <div class="rec-pl-sub">${p.trackCount} 首 · ${esc(p.updateFrequency || '')}</div>
-          </div>`).join('')
-        : '<div class="rec-pl-card"><div class="rec-pl-name">推荐歌单加载中…</div></div>';
-      root.appendChild(strip);
-      strip.querySelectorAll('.rec-pl-card[data-pid]').forEach(el => {
-        el.onclick = () => openRecPl(el.dataset.pid);
-      });
-      if (sel && sel.list.length) {
-        const bar = document.createElement('div');
-        bar.className = 'queue-tools';
-        bar.innerHTML =
-          '<button class="auth-btn" id="recPlBack">← 返回每日推荐</button>'
-          + '<span class="auth-hint" style="margin:0">' + esc(sel.name) + ' · ' + sel.list.length + ' 首</span>';
-        root.appendChild(bar);
-        bar.querySelector('#recPlBack').onclick = () => { S._recPlSel = null; render(); };
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = sel.list.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, sel.list, false);
-        curList = sel.list;
-        root.appendChild(list);
-      } else if (ready) {
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = shown.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, shown, false);
-        curList = shown;
-        root.appendChild(list);
-      } else {
-        showEmpty(rec.building ? '⏳' : '✨', rec.building ? '正在根据你常听的歌手生成今日推荐…' : '点击左侧「每日推荐」生成今日歌单');
       }
     }
     else if (S.view === 'queue') {
@@ -1928,22 +2047,6 @@
         const t = $('#qrTitle'); if (t) t.textContent = '📱 打开网易云音乐 App 扫码';
         const tip = $('#qrTip'); if (tip) tip.textContent = '扫码后自动登录并同步歌单';
         await window.desktop.authOpen();
-      };
-      // ——?QQ 音乐登录（VIP 歌曲播放需要登录态）—�?
-      const qqBox = document.createElement('div');
-      qqBox.className = 'auth-row';
-      const qst = S.qqAuth || { loggedIn: false };
-      qqBox.innerHTML = qst.loggedIn
-        ? `<span class="auth-badge on">● QQ 音乐已登录</span><span class="auth-hint" style="margin:0">VIP 歌曲可正常播放</span>`
-        : `<button class="auth-btn" id="qqLoginBtn" title="你的手机 QQ 账号需有绿钻会员权益">📱 登录 QQ 音乐（解锁 VIP 歌曲）</button>`;
-      root.appendChild(qqBox);
-      const qqLoginBtn = qqBox.querySelector('#qqLoginBtn');
-      if (qqLoginBtn) qqLoginBtn.onclick = async () => {
-        qqLoginBtn.textContent = '…等待扫码'; qqLoginBtn.disabled = true;
-        qrSource = 'qq';
-        const t = $('#qrTitle'); if (t) t.textContent = '📱 打开「QQ」App，点右上角「扫一扫」';
-        const tip = $('#qrTip'); if (tip) tip.innerHTML = '⏳ <b>2 分钟自动换新</b>，看到清晰大图就扫（手机 QQ 扫一扫，微信/相机扫会跳下载页）。扫完在 QQ 里马上点「确认登录」，歌单自动同步';
-        await window.desktop.qqAuthOpen();
       };
       if (syncBtn) syncBtn.onclick = async () => doSyncPlaylists();
       if (logoutBtn) logoutBtn.onclick = async () => { await window.desktop.authLogout(); render(); };
@@ -2143,6 +2246,23 @@
         if (name) { S.myPlaylists.push({ id: 'pl_' + Date.now(), name, tracks: [] }); persistMyPl(); render(); }
       };
       root.appendChild(mbtn);
+      if (!S.myOpenPl) {
+        const smartHead = document.createElement('div');
+        smartHead.textContent = '智能歌单';
+        smartHead.style.cssText = 'font-size:12.5px;color:var(--muted);margin:12px 0 6px;';
+        root.appendChild(smartHead);
+        const smartWrap = document.createElement('div');
+        smartWrap.className = 'pl-cards';
+        SMART_DEFS.forEach(sd => {
+          const tracks = smartTracks(sd.kind);
+          const c = document.createElement('div');
+          c.className = 'pl-card';
+          c.innerHTML = '<div class="pl-cover"><span>' + sd.icon + '</span></div><div class="pl-name">' + sd.name + '</div><div class="pl-count">' + tracks.length + ' 首 · <span class="pl-load">点开…</span></div>';
+          c.onclick = () => { if (!tracks.length) { toast('这里还没有内容，多听几首就有了', 'err'); return; } S.myOpenPl = { name: sd.name, tracks: tracks, smart: true }; render(); };
+          smartWrap.appendChild(c);
+        });
+        root.appendChild(smartWrap);
+      }
       if (S.myPlaylists.length) {
         const cards = document.createElement('div');
         cards.className = 'pl-cards';
@@ -2150,7 +2270,7 @@
           const c = document.createElement('div');
           c.className = 'pl-card' + (S.myOpenPl && S.myOpenPl.id === pl.id ? ' active' : '');
           c.innerHTML = `
-            <div class="pl-cover"><span></span></div>
+            <div class="pl-cover">${pl.cover ? `<img src="${esc(pl.cover)}" onerror="this.style.visibility='hidden'">` : (pl.tracks.length && coverOf(pl.tracks[0]) ? `<img src="${esc(coverOf(pl.tracks[0]).replace('100x100', '200x200'))}" onerror="this.style.visibility='hidden'">` : '<span></span>')}</div>
             <div class="pl-name">${esc(pl.name)}</div>
             <div class="pl-count">${pl.tracks.length} 首 · <span class="pl-load">点开…</span></div>
             <button class="pl-menu" title="歌单操作">⋯</button>`;
@@ -2162,7 +2282,7 @@
             if (oldM) { oldM.remove(); return; }
             const m = document.createElement('div');
             m.className = 'pl-menu-m';
-            m.innerHTML = '<button data-a="ren">✏ 重命名</button><button data-a="clr">🗑 清空歌曲</button><button data-a="del">🗑 删除歌单</button>';
+            m.innerHTML = '<button data-a="cov">🖼 更换封面</button><button data-a="ren">✏ 重命名</button><button data-a="clr">🗑 清空歌曲</button><button data-a="del">🗑 删除歌单</button>';
             c.appendChild(m);
             const dismiss = () => m.remove();
             document.addEventListener('click', dismiss, { once: true });
@@ -2192,6 +2312,18 @@
               };
               inp.onkeydown = (ev2) => { if (ev2.key === 'Enter') finish(true); if (ev2.key === 'Escape') finish(false); };
               inp.onblur = () => finish(true);
+            };
+            m.querySelector('[data-a="cov"]').onclick = async (ev) => {
+              ev.stopPropagation();
+              dismiss();
+              if (!window.desktop || !window.desktop.pickImage) { toast('更换封面需要桌面版', 'err'); return; }
+              try {
+                const r = await window.desktop.pickImage();
+                if (!r || !r.ok) { if (r && r.err) toast(r.err, 'err'); return; }
+                pl.cover = r.dataUrl;
+                persistMyPl(); render();
+                toast('封面已更新');
+              } catch (err) { toast('选择封面失败：' + err.message, 'err'); }
             };
             arm(m.querySelector('[data-a="clr"]'), '🗑 清空歌曲', () => {
               pl.tracks = []; persistMyPl(); render();
@@ -2306,12 +2438,7 @@
       exportBtn.className = 'more-btn';
       exportBtn.textContent = '📊 导出统计';
       exportBtn.onclick = () => exportStats();
-      const exportAllBtn = document.createElement('button');
-      exportAllBtn.className = 'more-btn';
-      exportAllBtn.textContent = '📦 导出全部数据';
-      exportAllBtn.onclick = () => exportAllData();
       exportRow.appendChild(exportBtn);
-      exportRow.appendChild(exportAllBtn);
       wrap.appendChild(exportRow);
       // 播放次数 Top 5
       if (statsData.playCounts.length) {
@@ -2546,31 +2673,27 @@
       globalBtn.className = 'more-btn';
       globalBtn.textContent = '导出完整备份 (JSON)';
       globalBtn.onclick = () => exportAllData();
+      const restoreBtn = document.createElement('button');
+      restoreBtn.className = 'more-btn';
+      restoreBtn.textContent = '📥 恢复备份 (JSON)';
+      restoreBtn.style.marginLeft = '8px';
+      const restoreInput = document.createElement('input');
+      restoreInput.type = 'file';
+      restoreInput.accept = '.json,application/json';
+      restoreInput.style.display = 'none';
+      restoreInput.onchange = () => {
+        const f = restoreInput.files && restoreInput.files[0];
+        if (!f) return;
+        const rd = new FileReader();
+        rd.onload = () => { try { applyBackup(JSON.parse(rd.result)); } catch (e) { toast('备份文件解析失败：' + e.message, 'err'); } restoreInput.value = ''; };
+        rd.onerror = () => { toast('读取备份文件失败', 'err'); restoreInput.value = ''; };
+        rd.readAsText(f);
+      };
+      restoreBtn.onclick = () => { if (!confirm('恢复备份将覆盖当前的收藏/歌单/历史/统计/评分，确定继续？')) return; restoreInput.click(); };
       globalCard.appendChild(globalBtn);
+      globalCard.appendChild(restoreBtn);
+      globalCard.appendChild(restoreInput);
       wrap.appendChild(globalCard);
-      // 歌单导出
-      const plCard = document.createElement('div');
-      plCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:20px;';
-      plCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">📤 歌单导出</h3>';
-      const plList = document.createElement('div');
-      plList.style.cssText = 'display:flex;flex-direction:column;gap:10px;margin-top:12px;';
-      const allPls = [S.myPlaylists, S.playlist, S.qqPlaylist];
-      const plNames = ['我的歌单', '网易云导入歌单', 'QQ 音乐歌单'];
-      const plKeys = ['myPlaylists', 'playlist', 'qqPlaylist'];
-      allPls.forEach((plArr, i) => {
-        if (plArr && plArr.length) {
-          const row = document.createElement('div');
-          row.style.cssText = 'background:rgba(255,255,255,.03);border-radius:10px;padding:14px;';
-          row.innerHTML = `<div style="font-weight:600;font-size:14px;margin-bottom:8px">${esc(plNames[i])} （${plArr.length} 首）</div><div style="display:flex;gap:8px;flex-wrap:wrap">` +
-            `<button class="more-btn" onclick="window._exportPl(${i},'json')">JSON</button>` +
-            `<button class="more-btn" onclick="window._exportPl(${i},'csv')">CSV</button>` +
-            `<button class="more-btn" onclick="window._exportPl(${i},'m3u')">M3U</button>` +
-            `</div>`;
-          plList.appendChild(row);
-        }
-      });
-      plCard.appendChild(plList);
-      wrap.appendChild(plCard);
       // 导出说明
       const infoCard = document.createElement('div');
       infoCard.style.cssText = 'background:rgba(255,255,255,.03);border-radius:12px;padding:16px;font-size:12px;color:var(--muted);line-height:1.6;';
@@ -2580,17 +2703,6 @@
     }
   }
 
-  // 歌单导出入口（供行内 onclick 调用�?
-  window._exportPl = function(idx, fmt) {
-    const allPls = [S.myPlaylists, S.playlist, S.qqPlaylist];
-    const pl = allPls[idx];
-    if (!pl || !pl.length) return;
-    const name = ['我的歌单', '网易云导入歌单', 'QQ 音乐歌单'][idx];
-    const safe = name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '_');
-    if (fmt === 'json') exportPlaylistAsJSON({ name, tracks: pl }, 'music-hub-' + safe + '-' + Date.now() + '.json');
-    else if (fmt === 'csv') exportPlaylistAsCSV({ name, tracks: pl }, 'music-hub-' + safe + '-' + Date.now() + '.csv');
-    else if (fmt === 'm3u') exportPlaylistAsM3U({ name, tracks: pl }, 'music-hub-' + safe + '-' + Date.now() + '.m3u');
-  };
 
   function startTimer(seconds) {
     S.timerEnd = Date.now() + seconds * 1000;
@@ -2621,6 +2733,10 @@
       const idx = +rowEl.dataset.idx;
       const t = arr[idx];
       rowEl.onclick = (e) => {
+        const starEl = e.target.closest('[data-star]');
+        if (starEl) { setRating(t, +starEl.dataset.star, rowEl); return; }
+        if (e.target.closest('[data-act="album"]')) { openAlbum(t); return; }
+        if (e.target.closest('[data-act="artist"]')) { openArtist({ name: (t.artistName || '').split('/')[0], onlineId: t.artistIds[0] }); return; }
         if (e.target.closest('[data-act="fav"]')) { toggleFav(t); return; }
         if (e.target.closest('[data-act="dl"]')) { downloadTrack(t); return; }
         if (e.target.closest('[data-act="pl"]')) { openPlAdd(t); return; }
@@ -2788,6 +2904,99 @@
   }
   // —— 推荐持久化 + 换一批历史（2026-12-07）：写入 mh_rec，重启同一天直接恢复不再重新搜索；
   // 换一批时旧批次存入 batches（最多留 4 批），可用 ◀▶ 回看。batchIdx=0 为最新批 ——
+  function renderRecommendInto() {
+    // —— 每日推荐（2026-12-06）：收藏/历史艺人为种子，日期定种子选 20 首，🎲 换一批 ——
+    const today = new Date().toISOString().slice(0, 10);
+    $('#viewTitle').textContent = '每日推荐';
+    const rec = ensureRecommend(false);
+    const sel = S._recPlSel;
+    // 当前展示批次：歌单选中的曲目 > 推荐批次（batchIdx 回看，2026-12-07）
+    const shown = sel ? sel.list : recShownList(rec);
+    const ready = rec.date === today && shown.length && !rec.building;
+    $('#viewSub').textContent = sel ? `${sel.name} · ${sel.list.length} 首` : (ready ? `${shown.length} 首` : '生成中…');
+    const tools = document.createElement('div');
+    tools.className = 'queue-tools';
+    const nb = sel ? 0 : (rec.batches || []).length;
+    const bi = rec.batchIdx || 0;
+    tools.innerHTML =
+      '<button class="auth-btn primary" id="recPlayAll">▶ 全部播放</button>'
+      + '<button class="auth-btn" id="recFavAll">💗 收藏全部</button>'
+      + '<button class="auth-btn" id="recReroll">🎲 换一批</button>'
+      + (nb ? '<button class="auth-btn" id="recBatchPrev"' + (bi >= nb ? ' disabled' : '') + '>◀ 上一批</button>'
+           + '<span class="auth-hint" style="margin:0">第 ' + (nb - bi + 1) + ' / ' + (nb + 1) + ' 批</span>'
+           + '<button class="auth-btn" id="recBatchNext"' + (bi <= 0 ? ' disabled' : '') + '>下一批 ▶</button>' : '')
+      + '<span class="auth-hint" style="margin:0">根据你的收藏与播放历史生成，当天固定</span>';
+    root.appendChild(tools);
+    tools.querySelector('#recReroll').onclick = () => { ensureRecommend(true); render(); };
+    if (nb) {
+      // 批次回看：◀ 往旧批走（batchIdx+1），▶ 回最新批（batchIdx-1）（2026-12-07）
+      tools.querySelector('#recBatchPrev').onclick = () => { rec.batchIdx = Math.min((rec.batchIdx || 0) + 1, nb); persistRec(); render(); };
+      tools.querySelector('#recBatchNext').onclick = () => { rec.batchIdx = Math.max((rec.batchIdx || 0) - 1, 0); persistRec(); render(); };
+    }
+    tools.querySelector('#recPlayAll').onclick = () => {
+      const arr = shown;
+      if (!arr.length) { toast('暂无推荐曲目', 'err'); return; }
+      const seen = new Set();
+      S.queue = arr.filter(t => { const id = tid(t); if (seen.has(id)) return false; seen.add(id); return true; });
+      S.currentIndex = 0;
+      loadAndPlay(S.queue[0]);
+      render();
+    };
+    // 收藏全部：未收藏的推荐曲批量入库（2026-12-07）
+    tools.querySelector('#recFavAll').onclick = () => {
+      if (!shown.length) { toast('暂无推荐曲目', 'err'); return; }
+      let n = 0;
+      shown.forEach(t => { if (!isFav(t)) { S.favorites.push(t); n++; } });
+      if (n) {
+        try { localStorage.setItem('mh_favs', JSON.stringify(S.favorites)); } catch {}
+        const fb = $('#favBadge'); if (fb) fb.textContent = S.favorites.length;
+      }
+      toast(n ? '💗 已收藏 ' + n + ' 首' : '这批都已经收藏过了');
+      render();
+    };
+    // —— 推荐歌单（网易云官方榜单，2026-12-06）——
+    ensureRecPlaylists();
+    const strip = document.createElement('div');
+    strip.className = 'rec-pl-strip';
+    const pls = (S._recPl && S._recPl.list) || [];
+    strip.innerHTML = pls.length
+      ? pls.map(p => `
+        <div class="rec-pl-card" data-pid="${esc(p.onlineId)}">
+          <img src="${esc(p.cover)}" loading="lazy" onerror="this.style.visibility='hidden'" alt="">
+          <div class="rec-pl-name">${esc(p.name)}</div>
+          <div class="rec-pl-sub">${p.trackCount} 首 · ${esc(p.updateFrequency || '')}</div>
+        </div>`).join('')
+      : '<div class="rec-pl-card"><div class="rec-pl-name">推荐歌单加载中…</div></div>';
+    root.appendChild(strip);
+    strip.querySelectorAll('.rec-pl-card[data-pid]').forEach(el => {
+      el.onclick = () => openRecPl(el.dataset.pid);
+    });
+    if (sel && sel.list.length) {
+      const bar = document.createElement('div');
+      bar.className = 'queue-tools';
+      bar.innerHTML =
+        '<button class="auth-btn" id="recPlBack">← 返回每日推荐</button>'
+        + '<span class="auth-hint" style="margin:0">' + esc(sel.name) + ' · ' + sel.list.length + ' 首</span>';
+      root.appendChild(bar);
+      bar.querySelector('#recPlBack').onclick = () => { S._recPlSel = null; render(); };
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = sel.list.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, sel.list, false);
+      curList = sel.list;
+      root.appendChild(list);
+    } else if (ready) {
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = shown.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, shown, false);
+      curList = shown;
+      root.appendChild(list);
+    } else {
+      showEmpty(rec.building ? '⏳' : '✨', rec.building ? '正在根据你常听的歌手生成今日推荐…' : '点击「🎲 换一批」生成今日歌单');
+    }
+  }
+
   function persistRec() {
     try {
       const r = S._rec;
@@ -2824,7 +3033,7 @@
     } catch (e) { rec.list = []; }
     rec.building = false;
     persistRec();
-    if (S.view === 'recommend') render();
+    if (S.view === 'discover') render();
   }
   function ensureRecommend(reroll) {
     const today = new Date().toISOString().slice(0, 10);
@@ -2876,7 +3085,7 @@
     window.desktop.netRecPlaylists().then(r => {
       S._recPl.list = (r && r.playlists) || [];
       S._recPl.loading = false;
-      if (S.view === 'recommend') render();
+      if (S.view === 'discover') render();
     }).catch(() => { S._recPl.list = []; S._recPl.loading = false; });
   }
   function openRecPl(pid) {
@@ -4130,6 +4339,29 @@
     S._artistLoading = false;
     if (S.view === 'artist' && S.artist && S.artist.onlineId === a.onlineId) render();
   }
+  // —— 专辑视图（2026-12-10）：从各数据池按专辑名聚合曲目 ——
+  function collectAlbumTracks(name) {
+    const key = String(name || '').trim().toLowerCase();
+    const seen = new Set();
+    const out = [];
+    const pools = [S.results, S.artistSongs, S.queue, S.playlist, S.qqPlaylist, S.favorites];
+    (S.myPlaylists || []).forEach(p => pools.push(p.tracks || []));
+    pools.forEach(arr => (arr || []).forEach(t => {
+      if (!t || String(t.collectionName || '').trim().toLowerCase() !== key) return;
+      const id = tid(t);
+      if (!seen.has(id)) { seen.add(id); out.push(t); }
+    }));
+    return out;
+  }
+  function openAlbum(t) {
+    const name = String(t.collectionName || '').trim();
+    if (!name) return;
+    S.album = { name, artist: t.artistName || '', tracks: collectAlbumTracks(name) };
+    S.albumFrom = S.view === 'artist' ? 'artist' : 'discover';
+    S.view = 'album';
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'discover'));
+    render();
+  }
 
   async function doSearch(q, loadMore = false) {
     q = (q || '').trim();
@@ -4179,10 +4411,79 @@
   $('#searchInput').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => doSearch(e.target.value), 450);
+    clearTimeout(sugTimer);
+    sugTimer = setTimeout(() => fetchSug(e.target.value), 320);
   });
   $('#searchInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { clearTimeout(searchTimer); doSearch(e.target.value); }
+    const sugOpen = sugItems.length > 0;
+    if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      sugSel = e.key === 'ArrowDown' ? (sugSel + 1) % sugItems.length : (sugSel <= 0 ? sugItems.length - 1 : sugSel - 1);
+      renderSug();
+      return;
+    }
+    if (e.key === 'Enter') {
+      clearTimeout(searchTimer);
+      if (sugOpen && sugSel >= 0) { applySug(sugSel); return; }
+      doSearch(e.target.value);
+      return;
+    }
+    if (e.key === 'Escape') hideSug();
   });
+  $('#searchInput').addEventListener('blur', () => setTimeout(hideSug, 150));
+
+  // —— 搜索联想（2026-12-10）：输入即出候选（艺人/歌曲），↑↓ 选择、Enter 确认、Esc 关闭 ——
+  let sugTimer = null;
+  let sugSeq = 0, sugItems = [], sugSel = -1;
+  function hideSug() {
+    const d = $('#searchSug');
+    if (d) { d.style.display = 'none'; d.innerHTML = ''; }
+    sugItems = []; sugSel = -1;
+  }
+  function renderSug() {
+    const d = $('#searchSug');
+    if (!d) return;
+    if (!sugItems.length) { hideSug(); return; }
+    d.style.display = 'block';
+    d.innerHTML = sugItems.map((it, i) =>
+      `<div class="sg-item${i === sugSel ? ' sel' : ''}" data-i="${i}"><span class="sg-tag">${it.type === 'artist' ? '艺人' : '歌曲'}</span><span class="sg-name">${esc(it.name)}</span>${it.artist ? `<span class="sg-artist">${esc(it.artist)}</span>` : ''}</div>`).join('');
+    d.querySelectorAll('.sg-item').forEach(el => {
+      el.onmousedown = (ev) => { ev.preventDefault(); applySug(+el.dataset.i); };
+    });
+  }
+  function applySug(i) {
+    const it = sugItems[i];
+    if (!it) return;
+    hideSug();
+    $('#searchInput').value = it.name;
+    doSearch(it.name);
+  }
+  async function fetchSug(q) {
+    q = (q || '').trim();
+    if (!q) { hideSug(); return; }
+    const my = ++sugSeq;
+    try {
+      let artists = [], tracks = [];
+      if (src === 'qq') {
+        const r = await window.desktop.qqSearch(q, 1);
+        tracks = (r && r.tracks) || [];
+      } else {
+        const rs = await Promise.all([
+          window.desktop.netSearch(q, 1, 8).catch(() => ({ tracks: [] })),
+          window.desktop.netArtists ? window.desktop.netArtists(q, 4).catch(() => ({ artists: [] })) : Promise.resolve({ artists: [] }),
+        ]);
+        tracks = rs[0].tracks || [];
+        artists = rs[1].artists || [];
+      }
+      if (my !== sugSeq) return;
+      sugItems = [
+        ...artists.slice(0, 3).map(a => ({ type: 'artist', name: a.name })),
+        ...tracks.slice(0, 6).map(t => ({ type: 'song', name: t.trackName, artist: t.artistName })),
+      ];
+      sugSel = -1;
+      renderSug();
+    } catch { if (my === sugSeq) hideSug(); }
+  }
 
   // 快捷键：空格播放/暂停，Ctrl+，，，F5/F6 切歌（避免和输入框冲突；F5 被拦截，不会刷新页面�?
   window.addEventListener('keydown', (e) => {
