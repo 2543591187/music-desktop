@@ -3941,11 +3941,38 @@
   themeBtn.textContent = '🎨';
   themeBtn.onclick = () => { if (themePanel && themePanel.style.display !== 'none') { themePanel.style.display = 'none'; } else openThemePanel(); };
   $('#playerbar .right').prepend(themeBtn);
+  // 桌面歌词开关按钮（2026-12-13）
+  const dlyricBtn = document.createElement('button');
+  dlyricBtn.className = 'cbtn';
+  dlyricBtn.id = 'dlyricBtn';
+  dlyricBtn.title = '桌面歌词（置顶悬浮当前歌词）';
+  dlyricBtn.style.cssText = 'width:auto;padding:0 10px;font-size:13px;';
+  dlyricBtn.textContent = '🎤';
+  dlyricBtn.onclick = async () => {
+    if (!isDesktop || !window.desktop.lyricToggle) { toast('桌面歌词仅桌面版可用'); return; }
+    try {
+      const on = await window.desktop.lyricToggle();
+      desktopLyricOn = !!on;
+      dlyricBtn.classList.toggle('on', desktopLyricOn);
+      toast(desktopLyricOn ? '桌面歌词已开启（可拖动，悬停关闭）' : '桌面歌词已关闭');
+      if (desktopLyricOn) {
+        if (S.currentIndex >= 0 && lyricLines.length && !audio.paused) highlightLyric();
+        else window.desktop.lyricLine({ text: '', trans: '', title: '', artist: '' });
+      }
+    } catch (e) { toast('桌面歌词开启失败'); }
+  };
+  $('#playerbar .right').prepend(dlyricBtn);
+  // 歌词窗被手动关闭（✕）时同步按钮状态（2026-12-13）
+  if (isDesktop && window.desktop.onLyricClosed) window.desktop.onLyricClosed(() => {
+    desktopLyricOn = false;
+    dlyricBtn.classList.remove('on');
+  });
 
   /* ---------- 歌词 ---------- */
   let lyricLines = [];   // [{time:， text}]
   let lyricTrans = [];   // 翻译歌词（2026-10-25），同时间戳对齐
   let lyricShow = false;
+  let desktopLyricOn = false;  // 桌面歌词窗口开关（2026-12-13）
   let lyricLoadingId = null;  // 正在加载歌词的歌曲ID，用于防止旧歌词覆盖
   const lyricPanel = $('#lyricPanel');
 
@@ -4083,8 +4110,28 @@
   }
 
   let lastLyricIdx = -1;
+  // 推送当前歌词行到桌面歌词窗口（2026-12-13）
+  function pushDesktopLyric(idx) {
+    if (!isDesktop || !window.desktop.lyricLine) return;
+    const l = lyricLines[idx];
+    if (!l) return;
+    let trans = '';
+    if (l.time >= 0) {
+      const key = l.time.toFixed(3);
+      for (const x of lyricTrans) { if (x.time >= 0 && x.time.toFixed(3) === key) { trans = x.text; break; } }
+    }
+    const cur = S.queue[S.currentIndex];
+    try {
+      window.desktop.lyricLine({
+        text: l.text || '',
+        trans: trans,
+        title: cur ? (cur.trackName || '') : '',
+        artist: cur ? (cur.artistName || '') : '',
+      });
+    } catch {}
+  }
   function highlightLyric() {
-    if (lyricShow && lyricLines.length && !audio.paused) {
+    if ((lyricShow || desktopLyricOn) && lyricLines.length && !audio.paused) {
       const cur = audio.currentTime + lyricOffOf(S.queue[S.currentIndex]);   // 含歌词偏移（#7）
       let idx = -1;
       for (let i = 0; i < lyricLines.length; i++) {
@@ -4093,9 +4140,12 @@
       }
       if (idx >= 0 && idx !== lastLyricIdx) {
         lastLyricIdx = idx;
-        lyricPanel.querySelectorAll('.lyric-line').forEach(el => el.classList.remove('cur'));
-        const el = lyricPanel.querySelector(`.lyric-line[data-i="${idx}"]`);
-        if (el) { el.classList.add('cur'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        if (lyricShow) {
+          lyricPanel.querySelectorAll('.lyric-line').forEach(el => el.classList.remove('cur'));
+          const el = lyricPanel.querySelector(`.lyric-line[data-i="${idx}"]`);
+          if (el) { el.classList.add('cur'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        }
+        if (desktopLyricOn) pushDesktopLyric(idx);
       }
     }
     if (lyricFullOn) highlightLyricFull();   // 全屏歌词同步（2026-11-21）

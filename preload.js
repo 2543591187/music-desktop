@@ -64,6 +64,10 @@ contextBridge.exposeInMainWorld('desktop', {
   miniState: (s) => ipcRenderer.invoke('mini:state', s),
   onMiniCmd: (cb) => ipcRenderer.on('mini:cmd', (_e, c) => cb(c)),
   onMiniToggle: (cb) => ipcRenderer.on('mini:toggle', (_e) => cb()),
+  // 桌面歌词窗口（2026-12-13）
+  lyricToggle: () => ipcRenderer.invoke('lyric:toggle'),
+  lyricLine: (d) => ipcRenderer.send('lyric:line', d),
+  onLyricClosed: (cb) => ipcRenderer.on('lyric:closed', () => cb()),
   // 歌单自动同步 + 切歌通知（2026-11-20）
   autoSync: () => ipcRenderer.invoke('auto:sync-playlists'),
   notifyTrack: (d) => ipcRenderer.send('notify:track', d),

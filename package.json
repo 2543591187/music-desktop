@@ -22,6 +22,8 @@
       "mini-preload.js",
       "index.html",
       "mini.html",
+      "lyric.html",
+      "lyric-preload.js",
       "icon.ico",
       "icon_256.png",
       "tray-icon.png",

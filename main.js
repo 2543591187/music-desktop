@@ -519,6 +519,36 @@ ipcMain.handle('mini:toggle', () => {
   miniWin.on('closed', () => { miniWin = null; });
   return true;
 });
+// 桌面歌词窗口（2026-12-13）：置顶悬浮显示当前歌词行，可拖动，悬停关闭
+let lyricWin = null;
+function sendLyric(data) {
+  if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.webContents.send('lyric:line', data); } catch {} }
+}
+ipcMain.handle('lyric:toggle', () => {
+  if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.close(); } catch {} lyricWin = null; return false; }
+  const wa = screen.getPrimaryDisplay().workArea;
+  lyricWin = new BrowserWindow({
+    width: 600, height: 140,
+    x: Math.round(wa.x + (wa.width - 600) / 2),
+    y: Math.round(wa.y + wa.height - 190),
+    frame: false, transparent: true, resizable: false, movable: true,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'lyric-preload.js'),
+      contextIsolation: true, nodeIntegration: false,
+    },
+  });
+  lyricWin.setMenu(null);
+  try { lyricWin.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+  lyricWin.loadFile(path.join(__dirname, 'lyric.html'));
+  lyricWin.once('ready-to-show', () => { if (lyricWin && !lyricWin.isDestroyed()) lyricWin.show(); });
+  lyricWin.on('closed', () => { lyricWin = null; if (win && !win.isDestroyed()) { try { win.webContents.send('lyric:closed'); } catch {} } });
+  return true;
+});
+ipcMain.on('lyric:line', (_e, data) => { sendLyric(data); });
+ipcMain.on('lyric:cmd', (_e, cmd) => {
+  if (cmd && cmd.cmd === 'close' && lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.close(); } catch {} lyricWin = null; }
+});
 // 睡眠定时到期通知（2026-11-15）
 ipcMain.on('timer:done', () => {
   if (win && !win.isDestroyed()) win.webContents.send('timer:notify', { action: 'stop' });
