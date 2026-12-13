@@ -869,7 +869,7 @@
 
   <!-- 批量下载进度面板（2026-10-25） -->
   <div id="dlPanel">
-    <div class="dp-head"><span id="dpTitle">批量下载</span><label class="dp-lib" id="dpLibWrap" title="下载文件直接存进本地音乐库（自动收录，可离线播放）"><input type="checkbox" id="dpToLib">存到本地库</label><button id="dpCancel">✕ 取消</button></div>
+    <div class="dp-head"><span id="dpTitle">批量下载</span><label class="dp-lib" id="dpLibWrap" title="下载文件直接存进本地音乐库（自动收录，可离线播放）"><input type="checkbox" id="dpToLib">存到本地库</label><button id="dpPause">⏸ 暂停</button><button id="dpCancel">✕ 取消</button></div>
     <div id="dpList"></div>
   </div>
 
@@ -1268,7 +1268,7 @@
   });
 
   /* ---------- 批量下载（2026-10-25）：选择模式多选 → 依次解析+下载（串行，进度面板 + 可取消） ---------- */
-  let dlBusy = false, dlCancel = false, dlItems = [];
+  let dlBusy = false, dlCancel = false, dlPaused = false, dlItems = [];
   function renderDlPanel() {
     const p = $('#dlPanel');
     if (!p) return;
@@ -1277,13 +1277,88 @@
     const lw = $('#dpLibWrap');
     if (lw) lw.style.display = S.libDir ? '' : 'none';   // 无本地库时隐藏「存到本地库」（2026-10-25）
     const done = dlItems.filter(x => x.done).length;
-    $('#dpTitle').textContent = '批量下载 ' + done + '/' + dlItems.length + (dlBusy ? '（进行中…' : '（已结束）');
+    $('#dpTitle').textContent = '批量下载 ' + done + '/' + dlItems.length + (dlBusy ? (dlPaused ? '（已暂停…' : '（进行中…') : '（已结束）');
     $('#dpList').innerHTML = dlItems.map(x => {
       const st = x.done ? (x.ok ? '<span class="st ok">✓ 完成</span>' : '<span class="st bad">✗ ' + esc(x.err || '失败') + '</span>')
         : x.phase === 'resolve' ? '<span class="st">解析中…</span>'
         : x.pct >= 0 ? '<span class="st">' + x.pct + '%</span>' : '<span class="st">等待中…</span>';
       return '<div class="dp-item"><span class="nm">' + esc(x.name) + '</span>' + st + '</div>';
     }).join('');
+  }
+  // 单首下载：解析地址→下载→写回 item 状态（成功返回 true）；batchDownload 与 resumeDl 共用（2026-12-13）
+  async function dlOne(t, it, dir) {
+    it.phase = 'resolve'; renderDlPanel();
+    try {
+      let url = t._resolvedUrl;
+      if (!url) {
+        const r = await resolvePlayUrl(t);
+        if (!r.url) { it.done = true; it.ok = false; it.err = '无播放地址'; console.log('[batchDL] no url for ' + t.trackName); return false; }
+        t._resolvedUrl = url = r.url;
+      }
+      const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.mp3';
+      it.file = name; it.phase = 'dl'; renderDlPanel();
+      const res = await window.desktop.netDownload(url, dir, name);
+      if (res && res.ok) { it.done = true; it.ok = true; return true; }
+      it.done = true; it.ok = false; it.err = (res && res.err) || '未知错误'; console.log('[batchDL] ' + t.trackName + ': ' + ((res && res.err) || 'unknown')); return false;
+    } catch (e) { it.done = true; it.ok = false; it.err = e.message; console.log('[batchDL]', e.message); return false; }
+  }
+  // 持久队列（2026-12-13）：批量下载进度写 localStorage，重启后可恢复未完成项
+  function saveDlQueue(dir, toLib) {
+    try {
+      if (!dlItems.length) { localStorage.removeItem('mh_dlqueue'); return; }
+      localStorage.setItem('mh_dlqueue', JSON.stringify({
+        dir, toLib: !!toLib, ts: Date.now(),
+        items: dlItems.map(x => ({ name: x.name, file: x.file, done: !!x.done, ok: !!x.ok, err: x.err, meta: x.t ? { source: x.t.source, onlineId: x.t.onlineId, trackName: x.t.trackName, artistName: x.t.artistName } : null }))
+      }));
+    } catch {}
+  }
+  // 下载面板按钮：暂停/继续 + 取消（batchDownload 与 resumeDl 共用）
+  function wireDlButtons() {
+    const pb = $('#dpPause');
+    if (pb) { pb.textContent = dlPaused ? '▶ 继续' : '⏸ 暂停'; pb.onclick = () => { dlPaused = !dlPaused; pb.textContent = dlPaused ? '▶ 继续' : '⏸ 暂停'; toast(dlPaused ? '已暂停：当前这首下完后停' : '已继续下载'); }; }
+    const cb = $('#dpCancel');
+    if (cb) cb.onclick = () => { dlCancel = true; toast('批量下载已取消（当前这首会下完）'); };
+  }
+  // 续传未完成下载（2026-12-13）：从持久化元数据重建 track→重新解析地址→继续下载（跳过已完成项）
+  async function resumeDl(data) {
+    if (dlBusy) { toast('批量下载正在进行中'); return; }
+    const dir = data.dir, toLib = !!data.toLib;
+    dlBusy = true; dlCancel = false; dlPaused = false;
+    dlItems = data.items.map(x => ({ name: x.name, file: x.file || '', phase: 'wait', pct: -1, done: !!x.done, ok: !!x.ok, err: x.err || '', t: x.meta ? { source: x.meta.source, onlineId: x.meta.onlineId, trackName: x.meta.trackName, artistName: x.meta.artistName } : null }));
+    renderDlPanel();
+    wireDlButtons();
+    let ok = 0, fail = 0;
+    for (let i = 0; i < dlItems.length; i++) {
+      const it = dlItems[i], t = it.t;
+      if (it.done) { if (it.ok) ok++; else fail++; continue; }
+      while (dlPaused && !dlCancel) await new Promise(r => setTimeout(r, 250));
+      if (dlCancel) { it.done = true; it.ok = false; it.err = '已取消'; fail++; renderDlPanel(); saveDlQueue(dir, toLib); continue; }
+      if (!t) { it.done = true; it.ok = false; it.err = '缺少歌曲信息'; fail++; renderDlPanel(); saveDlQueue(dir, toLib); continue; }
+      if (await dlOne(t, it, dir)) ok++; else fail++;
+      renderDlPanel();
+      saveDlQueue(dir, toLib);
+    }
+    dlBusy = false;
+    localStorage.removeItem('mh_dlqueue');
+    setTimeout(() => { if (!dlBusy) renderDlPanel(); }, 60000);
+    toast('继续下载完成：' + ok + ' 首' + (fail ? '，失败 ' + fail + ' 首' : ''), ok ? 'ok' : 'err');
+  }
+  // 启动时检查未完成下载队列→常驻提示条（点「继续下载」续传，「忽略」清除）
+  function promptRestoreDl() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem('mh_dlqueue') || 'null'); } catch {}
+    if (!data || !Array.isArray(data.items) || !data.items.length) return;
+    const pending = data.items.filter(x => !x.done && x.meta);
+    if (!pending.length) { localStorage.removeItem('mh_dlqueue'); return; }
+    if (data.ts && Date.now() - data.ts > 7 * 86400000) { localStorage.removeItem('mh_dlqueue'); return; }
+    if (document.getElementById('dlRestoreBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'dlRestoreBar';
+    bar.setAttribute('style', 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:61;display:flex;align-items:center;gap:10px;background:rgba(15,15,22,.97);border:1px solid var(--border);border-radius:12px;padding:10px 14px;font-size:13px;color:var(--text);box-shadow:0 8px 30px rgba(0,0,0,.5);');
+    bar.innerHTML = '<span>⬇ 上次有 ' + pending.length + ' 首未下载完</span><button id="dlRestoreGo" style="background:var(--accent);border:none;color:#fff;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px;">继续下载</button><button id="dlRestoreNo" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;">忽略</button>';
+    document.body.appendChild(bar);
+    document.getElementById('dlRestoreGo').onclick = () => { bar.remove(); resumeDl(data); };
+    document.getElementById('dlRestoreNo').onclick = () => { bar.remove(); localStorage.removeItem('mh_dlqueue'); };
   }
   async function batchDownload() {
     if (dlBusy) { toast('批量下载正在进行中'); return; }
@@ -1296,33 +1371,23 @@
       if (!dir) { toast('已取消选择下载目录'); return; }
       localStorage.setItem('mh_dl_dir', dir);
     }
-    dlBusy = true; dlCancel = false;
-    dlItems = sel.map(t => ({ name: t.trackName, file: '', phase: 'wait', pct: -1, done: false, ok: false, err: '' }));
+    dlBusy = true; dlCancel = false; dlPaused = false;
+    dlItems = sel.map(t => ({ t, name: t.trackName, file: '', phase: 'wait', pct: -1, done: false, ok: false, err: '' }));
     renderDlPanel();
-    const cancelBtn = $('#dpCancel');
-    if (cancelBtn) cancelBtn.onclick = () => { dlCancel = true; toast('批量下载已取消（当前这首会下完）'); };
+    wireDlButtons();
+    saveDlQueue(dir, toLib);
     let ok = 0, fail = 0;
     for (let i = 0; i < sel.length; i++) {
       const t = sel[i], it = dlItems[i];
-      if (dlCancel) { it.done = true; it.ok = false; it.err = '已取消选择下载目录'; fail++; renderDlPanel(); continue; }
-      it.phase = 'resolve'; renderDlPanel();
-      try {
-        let url = t._resolvedUrl;
-        if (!url) {
-          const r = await resolvePlayUrl(t);
-          if (!r.url) { it.done = true; it.ok = false; it.err = '无播放地址'; fail++; console.log('[batchDL] no url for ' + t.trackName); renderDlPanel(); continue; }
-          t._resolvedUrl = url = r.url;
-        }
-        const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.mp3';
-        it.file = name; it.phase = 'dl'; renderDlPanel();
-        const res = await window.desktop.netDownload(url, dir, name);
-        if (res && res.ok) { it.done = true; it.ok = true; ok++; }
-        else { it.done = true; it.ok = false; it.err = (res && res.err) || '未知错误'; fail++; console.log('[batchDL] ' + t.trackName + ': ' + ((res && res.err) || 'unknown')); }
-      } catch (e) { it.done = true; it.ok = false; it.err = e.message; fail++; console.log('[batchDL]', e.message); }
+      while (dlPaused && !dlCancel) await new Promise(r => setTimeout(r, 250));
+      if (dlCancel) { it.done = true; it.ok = false; it.err = '已取消'; fail++; renderDlPanel(); saveDlQueue(dir, toLib); continue; }
+      if (await dlOne(t, it, dir)) ok++; else fail++;
       renderDlPanel();
+      saveDlQueue(dir, toLib);
     }
     dlBusy = false;
     S.dlSel.clear(); S.dlSelect = false;
+    localStorage.removeItem('mh_dlqueue');
     render();
     setTimeout(() => { if (!dlBusy) renderDlPanel(); }, 60000);   // 面板 60s 后自动收起
     toast('批量下载完成：' + ok + ' ' + (fail ? '，失败 ' + fail + ' ' : ''), ok ? 'ok' : 'err');
@@ -4954,6 +5019,8 @@
         else if (state === 'dev') toast(detail || '开发模式：无更新渠道');
       });
     }
+    // 下载队列恢复（2026-12-13）：上次有未下载完的，弹常驻提示条（点「继续下载」续传）
+    if (isDesktop) promptRestoreDl();
   })();
 })();
 </script>
