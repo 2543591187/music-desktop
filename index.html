@@ -3967,6 +3967,25 @@
     desktopLyricOn = false;
     dlyricBtn.classList.remove('on');
   });
+  // 缓存清理按钮（2026-12-13）
+  const cacheBtn = document.createElement('button');
+  cacheBtn.className = 'cbtn';
+  cacheBtn.id = 'cacheBtn';
+  cacheBtn.title = '缓存清理（Chromium 缓存，不影响已下载音乐/收藏/歌单）';
+  cacheBtn.style.cssText = 'width:auto;padding:0 10px;font-size:13px;';
+  cacheBtn.textContent = '🗑';
+  cacheBtn.onclick = async () => {
+    if (!isDesktop || !window.desktop.cacheInfo) { toast('缓存清理仅桌面版可用'); return; }
+    try {
+      const info = await window.desktop.cacheInfo();
+      const mb = ((info.total || 0) / 1048576).toFixed(1);
+      if ((info.total || 0) < 1048576) { toast('应用缓存很小（' + mb + ' MB），无需清理'); return; }
+      if (!confirm('应用缓存 ' + mb + ' MB，清理可释放空间；不影响已下载音乐、收藏和歌单。确定清理？')) return;
+      const res = await window.desktop.cacheClear();
+      toast('🧹 缓存已清理，释放 ' + (((res && res.freed) || 0) / 1048576).toFixed(1) + ' MB');
+    } catch (e) { toast('缓存清理失败', 'err'); }
+  };
+  $('#playerbar .right').prepend(cacheBtn);
 
   /* ---------- 歌词 ---------- */
   let lyricLines = [];   // [{time:， text}]

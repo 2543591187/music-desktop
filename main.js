@@ -549,6 +549,39 @@ ipcMain.on('lyric:line', (_e, data) => { sendLyric(data); });
 ipcMain.on('lyric:cmd', (_e, cmd) => {
   if (cmd && cmd.cmd === 'close' && lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.close(); } catch {} lyricWin = null; }
 });
+// 磁盘缓存统计与清理（2026-12-13）：只清 Chromium 缓存（Cache/GPU/Code Cache/Dawn），
+// 不碰用户数据（localStorage/IndexedDB/下载的音乐/歌单收藏）。
+const CACHE_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'DawnCache'];
+function dirSize(dirPath) {
+  let total = 0;
+  try {
+    for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const p = path.join(dirPath, ent.name);
+      if (ent.isDirectory()) total += dirSize(p);
+      else { try { total += fs.statSync(p).size; } catch {} }
+    }
+  } catch {}
+  return total;
+}
+ipcMain.handle('cache:info', () => {
+  const ud = app.getPath('userData');
+  const sz = (d) => { const p = path.join(ud, d); return fs.existsSync(p) ? dirSize(p) : 0; };
+  const parts = {};
+  let cacheBytes = 0;
+  for (const d of CACHE_DIRS) { const s = sz(d); parts[d] = s; cacheBytes += s; }
+  const logBytes = sz('logs');
+  return { cacheBytes, logBytes, total: cacheBytes + logBytes, parts };
+});
+ipcMain.handle('cache:clear', async () => {
+  const ud = app.getPath('userData');
+  const sz = (d) => { const p = path.join(ud, d); return fs.existsSync(p) ? dirSize(p) : 0; };
+  const before = CACHE_DIRS.reduce((s, d) => s + sz(d), 0);
+  try { await session.defaultSession.clearCache(); } catch {}
+  try { await session.defaultSession.clearHostResolverCache(); } catch {}
+  for (const d of CACHE_DIRS) { try { fs.rmSync(path.join(ud, d), { recursive: true, force: true }); } catch {} }
+  const after = CACHE_DIRS.reduce((s, d) => s + sz(d), 0);
+  return { ok: true, freed: Math.max(0, before - after) };
+});
 // 睡眠定时到期通知（2026-11-15）
 ipcMain.on('timer:done', () => {
   if (win && !win.isDestroyed()) win.webContents.send('timer:notify', { action: 'stop' });

@@ -68,6 +68,9 @@ contextBridge.exposeInMainWorld('desktop', {
   lyricToggle: () => ipcRenderer.invoke('lyric:toggle'),
   lyricLine: (d) => ipcRenderer.send('lyric:line', d),
   onLyricClosed: (cb) => ipcRenderer.on('lyric:closed', () => cb()),
+  // 缓存统计与清理（2026-12-13）
+  cacheInfo: () => ipcRenderer.invoke('cache:info'),
+  cacheClear: () => ipcRenderer.invoke('cache:clear'),
   // 歌单自动同步 + 切歌通知（2026-11-20）
   autoSync: () => ipcRenderer.invoke('auto:sync-playlists'),
   notifyTrack: (d) => ipcRenderer.send('notify:track', d),
