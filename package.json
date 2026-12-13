@@ -55,13 +55,17 @@
     ]
   },
   "devDependencies": {
-    "electron": "^33.0.0",
+    "electron": "^45.0.0",
     "electron-builder": "^26.18.0",
     "eslint": "^10.15.0",
-    "globals": "^17.14.0"
+    "globals": "^17.14.0",
+    "ws": "^8.18.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "ws": "^8.18.0"
+    "electron-updater": "^6.8.11"
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": true,
+    "electron@45.7.0": true
   }
 }
