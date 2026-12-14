@@ -176,11 +176,11 @@
 
 /* Centered album art display */
 .content-bg {
-  position: absolute;
-  top: 50%; left: 50%;
-  width: min(60vh, 60vw); height: min(60vh, 60vw);
-  margin-top: calc(-min(60vh, 60vw)/2); margin-left: calc(-min(60vh, 60vw)/2);
-  z-index: -1;
+  position: fixed !important; /* Fixed positioning relative to viewport */
+  top: 50% !important; left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(70vh, 70vw) !important; height: min(70vh, 70vw) !important;
+  z-index: -1 !important; /* Behind content but above background */
   border-radius: var(--radius-lg);
   object-fit: contain;
   box-shadow: var(--shadow-md), inset 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
@@ -1254,12 +1254,15 @@
           $('#npCover').src = coverUrl;
           $('#npCover').style.visibility = 'visible';
           sendTray();
-          // Centered rotating album cover - update persistent img element
+          // Centered rotating album cover - update persistent img element with debug
+          console.log('[Backfill] Cover URL:', coverUrl);
           const bgImg = $('#albumBg');
-          if (coverUrl) {
+          console.log('[Backfill] Found #albumBg:', !!bgImg);
+          if (coverUrl && bgImg) {
             bgImg.src = coverUrl;
             bgImg.style.display = 'block';
             bgImg.classList.add('spin');
+            console.log('[Backfill] Album background updated!');
           } else {
             bgImg.style.display = 'none';
             bgImg.classList.remove('spin');
