@@ -840,7 +840,11 @@
         <span class="sub" id="viewSub"></span>
       </div>
       <div class="content" id="content">
-        <img class="content-bg" id="albumBg" alt="" style="display:none"><!-- Centered rotating album cover -->
+        <!-- Album background container (outer layer handles centering) -->
+        <div class='album-bg-container' style='position:absolute;top:0;left:0;right:0;bottom:0;display:none;z-index:-1'>
+          <img id="albumBg" alt="" style="width:min(70vh,70vw);height:min(70vh,70vw);border-radius:var(--radius-lg);box-shadow:var(--shadow-md),inset 0 0 40px color-mix(in srgb,var(--accent) 30%,transparent)">
+        </div>
+
         <div class="empty" id="emptyBox" style="display:none"></div>
         <div class="spinner" id="loader" style="display:none"></div>
         <div id="viewRoot"></div>
@@ -1255,21 +1259,23 @@
           $('#npCover').src = coverUrl;
           $('#npCover').style.visibility = 'visible';
           sendTray();
-          // Centered rotating album cover - update persistent img element with debug
-          console.log('[Backfill] Cover URL:', coverUrl);
-          const bgImg = $('#albumBg');
-          // Remove stacking context from .content for true viewport centering when showing album bg
+          // Album background container + img (nested for independent centering & rotation)
+          const bgContainer = $('.album-bg-container');
+
+          const bgImg = $("#albumBg");
+
           const contentDiv = $('.content');
-          if (bgImg && contentDiv) { contentDiv.style.overflow = 'visible'; }
-          console.log('[Backfill] Found #albumBg:', !!bgImg);
-          if (coverUrl && bgImg) {
+
+
+          if (coverUrl && bgContainer) {
+            bgContainer.style.display = 'block';
             bgImg.src = coverUrl;
-            bgImg.style.display = 'block';
-            bgImg.classList.add('spin');
-            console.log('[Backfill] Album background updated!');
+
+
+
           } else {
-            bgImg.style.display = 'none';
-            bgImg.classList.remove('spin');
+            bgContainer.style.display = 'none';
+
           }
 
 
