@@ -174,14 +174,13 @@
   .content::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 5px; }
   .content::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.25); }
 
-/* Centered album art display - using calc() for reliable centering without transform conflicts */
+/* Centered album art display */
 .content-bg {
   position: fixed !important; /* Fixed positioning relative to viewport */
+  top: 50% !important; left: 50% !important;
+  transform: translate(-50%, -50%) !important;
   width: min(70vh, 70vw) !important; height: min(70vh, 70vw) !important;
-  top: calc((100vh - min(70vh, 70vw)) / 2) !important;
-  left: calc((100vw - min(70vh, 70vw)) / 2) !important;
-  width: min(70vh, 70vw) !important; height: min(70vh, 70vw) !important;
-  z-index: -1 !important; /* Behind content but above background */
+  z-index: 10 !important;
   border-radius: var(--radius-lg);
   object-fit: contain;
   box-shadow: var(--shadow-md), inset 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
