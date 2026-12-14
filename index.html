@@ -1761,17 +1761,6 @@
           });
           root.appendChild(aRow);
         }
-        if (S.lastQuery) {
-          const chips = document.createElement('div');
-          chips.className = 'chips';
-          ['周杰伦-晴天'].forEach(q => {
-            const c = document.createElement('span');
-            c.className = 'chip'; c.textContent = q;
-            c.onclick = () => doSearch(q);
-            chips.appendChild(c);
-          });
-          root.appendChild(chips);
-        }
         if (S.results.length) {
           root.appendChild(listHead());
           const list = document.createElement('div');
@@ -1948,6 +1937,9 @@
         let dupCount = 0;
         dupMap.forEach(arr => { if (arr.length >= 2) { dupCount += arr.length; arr.forEach(t => dupSet.add(t)); } });
         const shown = S.hideDup ? shown0.filter(t => !dupSet.has(t)) : shown0;
+        // tid→全局索引：避免每行 S.library.indexOf 的 O(n²) 扫描；首现优先，语义同 indexOf
+        const libIdx = new Map();
+        S.library.forEach((t, gi) => { const id = tid(t); if (!libIdx.has(id)) libIdx.set(id, gi); });
         $('#viewSub').textContent = S.libDir ? `${shown.length}${fterm ? '/' : ''}${S.library.length}${fterm ? '（筛选中）' : ''} · ${S.libDir}` : '选择文件夹后整首播放';
         // —— 分组栏（2026-12-07）：不分组 / 按文件夹 / 按艺人（文件名「艺人 - 歌名」启发式）——
         const gbar = document.createElement('div');
@@ -1976,7 +1968,7 @@
           list.className = 'list';
           if (S.libGroup === 'none') {
             root.appendChild(listHead());
-            list.innerHTML = shown.map((t, i) => rowHTML(t, S.library.indexOf(t), { dup: dupSet.has(t) })).join('');
+            list.innerHTML = shown.map((t, i) => rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) })).join('');
           } else {
             // 分组：按所选维度聚合 → 组内数量降序 → 组头（名称+数量+▶播放该组）+ 行（2026-12-07）。
             // 本地曲无标签元数据，艺人维度只能从文件名「艺人 - 歌名」启发式猜测，匹配不到的归「未知艺人」
@@ -2007,7 +1999,7 @@
               list.appendChild(head);
               tracks.forEach(t => {
                 const tmp = document.createElement('div');
-                tmp.innerHTML = rowHTML(t, S.library.indexOf(t), { dup: dupSet.has(t) });
+                tmp.innerHTML = rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) });
                 list.appendChild(tmp.firstChild);
               });
             });
