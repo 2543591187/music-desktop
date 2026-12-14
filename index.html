@@ -829,6 +829,7 @@
         <span class="sub" id="viewSub"></span>
       </div>
       <div class="content" id="content">
+        <div class="content-bg" id="albumBg"></div><!-- Full-screen album art backdrop -->
         <div class="empty" id="emptyBox" style="display:none"></div>
         <div class="spinner" id="loader" style="display:none"></div>
         <div id="viewRoot"></div>
@@ -1243,14 +1244,8 @@
           $('#npCover').src = coverUrl;
           $('#npCover').style.visibility = 'visible';
           sendTray();
-          // Full-screen album art background
-          const bgEl = document.querySelector('.content-bg') || (() => {
-            const div = document.createElement('div');
-            div.className = 'content-bg';
-            $('.content').prepend(div);
-            return div;
-          })();
-          if (coverUrl) { bgEl.style.backgroundImage = `url(${coverUrl})`; }
+          // Full-screen album art background - update persistent div
+          $('#albumBg').style.backgroundImage = coverUrl ? `url(${coverUrl})` : '';
 
         }
         render();
