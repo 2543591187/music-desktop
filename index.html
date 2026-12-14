@@ -20,6 +20,10 @@
     --accent-2: #7b5cff;
     --grad: linear-gradient(120deg, #ff5e8a, #7b5cff);
     --radius: 14px;
+    --radius-sm: 8px;
+    --radius-lg: 18px;
+    --shadow-sm: 0 2px 8px rgba(0,0,0,.3);
+    --shadow-md: 0 6px 20px rgba(0,0,0,.4);
   }
   html, body { height: 100%; overflow: hidden; }
   body {
@@ -149,7 +153,7 @@
     padding: 18px;
     transition: background .2s;
   }
-  .stats-card:hover { background: rgba(255,255,255,.06); }
+  .stats-card:hover { background: rgba(255,255,255,.07); border-color: var(--border-hi); }
   .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
   .stats-stat { text-align: center; padding: 12px; background: rgba(255,255,255,.03); border-radius: 10px; }
   .stats-stat .num { font-size: 24px; font-weight: 700; color: var(--text); }
@@ -354,13 +358,14 @@
 
   /* ===== 播放栏 ===== */
   .playerbar {
-    height: 88px; flex-shrink: 0;
+    height: 72px; flex-shrink: 0;
     display: grid; grid-template-columns: 1fr 1.6fr 1fr;
     align-items: center; gap: 18px;
     padding: 0 22px;
     background: rgba(10,10,16,.82);
     border-top: 1px solid var(--border);
-    backdrop-filter: blur(20px);
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(28px);
   }
   .np { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .np-cover {
