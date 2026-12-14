@@ -1260,6 +1260,9 @@
           // Centered rotating album cover - update persistent img element with debug
           console.log('[Backfill] Cover URL:', coverUrl);
           const bgImg = $('#albumBg');
+          // Remove stacking context from .content for true viewport centering when showing album bg
+          const contentDiv = $('.content');
+          if (bgImg && contentDiv) { contentDiv.style.overflow = 'visible'; }
           console.log('[Backfill] Found #albumBg:', !!bgImg);
           if (coverUrl && bgImg) {
             bgImg.src = coverUrl;
