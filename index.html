@@ -841,13 +841,13 @@
       </div>
       <div class="content" id="content">
 
-        <!-- Full-screen centered album cover background (viewport-relative positioning) -->
-        <img id="albumBg" alt="" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) !important;width:min(70vh,70vw);height:min(70vh,70vw);border-radius:var(--radius-lg);box-shadow:var(--shadow-md),inset 0 0 40px color-mix(in srgb,var(--accent) 30%,transparent);display:none;z-index:-1">
 
         <div class="empty" id="emptyBox" style="display:none"></div>
         <div class="spinner" id="loader" style="display:none"></div>
         <div id="viewRoot"></div>
       </div>
+      <!-- Album background container (outside content for true viewport centering) -->
+      <img id="albumBg" alt="" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) !important;width:min(70vh,70vw);height:min(70vh,70vw);border-radius:var(--radius-lg);box-shadow:var(--shadow-md),inset 0 0 40px color-mix(in srgb,var(--accent) 30%,transparent);display:none;z-index:-1">
     </section>
   </div>
 
