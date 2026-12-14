@@ -174,15 +174,25 @@
   .content::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 5px; }
   .content::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.25); }
 
-/* Full-screen album art background */
+/* Centered album art display */
 .content-bg {
   position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 50%; left: 50%;
+  width: min(60vh, 60vw); height: min(60vh, 60vw);
+  margin-top: calc(-min(60vh, 60vw)/2); margin-left: calc(-min(60vh, 60vw)/2);
   z-index: -1;
-  opacity: .6;
-  filter: blur(70px) saturate(1.3);
-  transform: scale(1.1);
-  transition: all .8s ease-out;
+  border-radius: var(--radius-lg);
+  object-fit: contain;
+  box-shadow: var(--shadow-md), inset 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+@keyframes spinAlbum {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+#albumBg.spin {
+  animation: spinAlbum linear infinite;
 }
 
 @keyframes lfDrift {
@@ -829,7 +839,7 @@
         <span class="sub" id="viewSub"></span>
       </div>
       <div class="content" id="content">
-        <div class="content-bg" id="albumBg"></div><!-- Full-screen album art backdrop -->
+        <img class="content-bg" id="albumBg" alt="" style="display:none"><!-- Centered rotating album cover -->
         <div class="empty" id="emptyBox" style="display:none"></div>
         <div class="spinner" id="loader" style="display:none"></div>
         <div id="viewRoot"></div>
@@ -1244,8 +1254,17 @@
           $('#npCover').src = coverUrl;
           $('#npCover').style.visibility = 'visible';
           sendTray();
-          // Full-screen album art background - update persistent div
-          $('#albumBg').style.backgroundImage = coverUrl ? `url(${coverUrl})` : '';
+          // Centered rotating album cover - update persistent img element
+          const bgImg = $('#albumBg');
+          if (coverUrl) {
+            bgImg.src = coverUrl;
+            bgImg.style.display = 'block';
+            bgImg.classList.add('spin');
+          } else {
+            bgImg.style.display = 'none';
+            bgImg.classList.remove('spin');
+          }
+
 
         }
         render();
