@@ -174,27 +174,6 @@
   .content::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 5px; }
   .content::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.25); }
 
-/* Centered album art display */
-.content-bg {
-  position: fixed !important; /* Fixed positioning relative to viewport */
-  top: 50% !important; left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  width: min(70vh, 70vw) !important; height: min(70vh, 70vw) !important;
-  z-index: 10 !important;
-  border-radius: var(--radius-lg);
-  object-fit: contain;
-  box-shadow: var(--shadow-md), inset 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-@keyframes spinAlbum {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-#albumBg.spin {
-  animation: spinAlbum linear infinite;
-}
-
 @keyframes lfDrift {
   from { transform: translate(-2%, -3%) rotate(-3deg); }
   to   { transform: translate(3%, 4%) rotate(4deg); }
@@ -846,8 +825,6 @@
         <div class="spinner" id="loader" style="display:none"></div>
         <div id="viewRoot"></div>
       </div>
-      <!-- Album background container (outside content for true viewport centering) -->
-      <img id="albumBg" alt="" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) !important;width:min(70vh,70vw);height:min(70vh,70vw);border-radius:var(--radius-lg);box-shadow:var(--shadow-md),inset 0 0 40px color-mix(in srgb,var(--accent) 30%,transparent);display:none;z-index:-1">
     </section>
   </div>
 
@@ -1258,27 +1235,6 @@
           $('#npCover').src = coverUrl;
           $('#npCover').style.visibility = 'visible';
           sendTray();
-          // Centered rotating album cover
-
-
-
-          const bgImg = $("#albumBg");
-
-          const contentDiv = $('.content');
-
-
-          if (coverUrl && bgImg) {
-            bgImg.style.display = 'block';
-            bgImg.src = coverUrl;
-
-
-
-          } else {
-            bgImg.style.display = 'none';
-
-          }
-
-
         }
         render();
       }
@@ -5036,22 +4992,6 @@
     render();
     backfillCovers();   // Cover backfill (2026-10-22): async parallel, auto re-render on completion
 
-    // Test album background functionality (debug)
-    const bgBtn = $('#testAlbumBgBtn');
-    if (bgBtn) {
-      bgBtn.onclick = () => {
-        console.log('Testing album background...');
-        const bgImg = $('#albumBg');
-        if (!bgImg) { alert('#albumBg element not found!'); return; }
-
-        // Use a placeholder image to verify visibility
-        bgImg.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect fill="%23ff006e" width="400" height="400"/><text x="50%" y="50%" text-anchor="middle" dy=".3em" fill="white" font-size="24">Test Cover</text></svg>';
-        bgImg.style.display = 'block';
-        bgImg.classList.add('spin');
-
-        setTimeout(() => alert('If you see a pink rotating square, it works! Otherwise check CSS.'), 100);
-      };
-    }
    // 封面回填（2026-10-22）：异步并行，完成后自动重绘
     // 启动睡眠定时器检查（2026-11-15）
     if (S.timerActive && S.timerEnd && Date.now() < S.timerEnd) startTimerCheck();
