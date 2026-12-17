@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('desktop', {
   netPlaylistTracks: (id) => ipcRenderer.invoke('net:playlist-tracks', id),
   netImport: (text) => ipcRenderer.invoke('net:import', text),
   netSongDetails: (ids) => ipcRenderer.invoke('net:song-details', ids),
+  netImage: (url) => ipcRenderer.invoke('net:image', url),   // 歌词卡片封面代理（2026-12-16）
   // QQ 音乐（官方 Web API 直连，免 key）
   qqSearch: (word, page) => ipcRenderer.invoke('qq:search', word, page),
   qqPlayUrl: (mid) => ipcRenderer.invoke('qq:playurl', mid),
@@ -55,6 +56,7 @@ contextBridge.exposeInMainWorld('desktop', {
   pickDownloadDir: () => ipcRenderer.invoke('dir:pick'),
   pickImage: () => ipcRenderer.invoke('file:pick-image'),   // 歌单封面（2026-12-10）
   netDownload: (url, dir, name) => ipcRenderer.invoke('net:download', { url, dir, name }),
+  cardSave: (dataUrl, name) => ipcRenderer.invoke('card:save', dataUrl, name),   // 保存歌词卡片（2026-12-16）
   onDlProgress: (cb) => ipcRenderer.on('dl:progress', (_e, d) => cb(d)),
   // 托盘（2026-10-21）
   trayState: (d) => ipcRenderer.send('tray:state', d),

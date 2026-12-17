@@ -514,7 +514,7 @@
   }
   .lyric-full-head {
     position: relative; z-index: 3; flex: 0 0 auto;
-    display: flex; justify-content: flex-end; align-items: center; padding: 14px 22px 0;
+    display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 22px 0;
   }
   /* 正在播放式主视觉（2026-12-16）：大封面居中主角 + 歌名/歌手在下 */
   .lf-hero {
@@ -536,10 +536,12 @@
     color: rgba(255,255,255,.7); font-size: 15px; transition: all .2s;
   }
   .lyric-full-close:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: #fff; }
+  .lf-hbtn { width: auto; min-width: 38px; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 700; letter-spacing: .5px; }
   #lfParticles { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
   .lyric-full-body {
     position: relative; z-index: 3; flex: 1 1 auto; overflow-y: auto; text-align: center;
     padding: 1.5vh 6vw 5vh; display: flex; flex-direction: column; scrollbar-width: none;
+    zoom: var(--lfs, 1);   /* 歌词字号（2026-12-16）：Aa 按钮循环档位 */
     -webkit-mask-image: linear-gradient(180deg, transparent 4%, #000 34%, #000 64%, transparent 96%);
     mask-image: linear-gradient(180deg, transparent 4%, #000 34%, #000 64%, transparent 96%);
   }
@@ -558,6 +560,33 @@
   .lyric-full-body .lyric-meta { color: rgba(255,255,255,.28); font-size: 13px; }
   .lyric-full-empty { margin: auto; text-align: center; color: var(--muted); font-size: 15px; line-height: 1.9; }
   .lyric-full-empty .big { font-size: 42px; opacity: .3; display: block; margin-bottom: 8px; }
+  .ls-btn { margin-top: 14px; padding: 8px 22px; border-radius: 99px; cursor: pointer; font-size: 13.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: transform .15s, filter .15s; }
+  .ls-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
+  /* 歌词搜索弹窗（2026-12-16） */
+  .ls-dlg { position: fixed; inset: 0; z-index: 400; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); }
+  .ls-dlg.show { display: flex; }
+  .ls-box { width: min(560px, 92vw); max-height: 72vh; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,.6); overflow: hidden; }
+  .ls-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px; font-size: 15px; font-weight: 800; color: var(--text); }
+  .ls-x { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+  .ls-x:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  .ls-sub { padding: 0 16px 10px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ls-list { overflow-y: auto; padding: 0 8px 10px; }
+  .ls-loading { padding: 26px 10px; text-align: center; color: var(--muted); font-size: 13px; }
+  .ls-row { padding: 10px 12px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ls-row:hover { background: rgba(255,255,255,.07); }
+  .ls-row-t { min-width: 0; }
+  .ls-row-t b { display: block; font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ls-row-t span { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ls-row-a { flex: 0 0 auto; font-size: 11px; color: var(--muted); max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ls-row-go { flex: 0 0 auto; font-size: 11.5px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); padding: 3px 10px; border-radius: 99px; }
+  /* 歌词卡片弹窗（2026-12-16） */
+  .cd-box { width: min(680px, 94vw); background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,.6); overflow: hidden; display: flex; flex-direction: column; }
+  .cd-box img { width: 100%; display: block; }
+  .cd-act { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 16px; }
+  .cd-act button { padding: 8px 20px; border-radius: 99px; cursor: pointer; font-size: 13px; font-weight: 700; border: 1px solid var(--border); background: rgba(255,255,255,.06); color: var(--text); }
+  .cd-act button:hover { background: rgba(255,255,255,.12); }
+  .cd-act #cardSaveBtn { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; color: #fff; }
+  .cd-act #cardSaveBtn:hover { filter: brightness(1.1); }
   .lf-foot { position: relative; z-index: 4; flex: 0 0 auto; padding: 4px 26px 18px; }
   .lf-prog { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 11.5px; color: rgba(255,255,255,.45); font-variant-numeric: tabular-nums; }
   .lf-bar { flex: 1; height: 5px; border-radius: 99px; background: rgba(255,255,255,.13); overflow: hidden; position: relative; }
@@ -872,6 +901,9 @@
       </div>
     </div>
     <div class="right">
+      <button class="cbtn" id="radioBtn" title="相似歌曲电台：开启后队列播完自动续相似歌曲（再点关闭）">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
+      </button>
       <button class="lyric-toggle" id="lyricToggle" title="显示 / 隐藏歌词">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h12M4 18h8"/></svg>
         歌词
@@ -902,6 +934,9 @@
     <div class="lf-veil"></div>
     <canvas id="lfParticles"></canvas>
     <div class="lyric-full-head">
+      <button class="lyric-full-close lf-hbtn" id="lfFontBtn" title="歌词字号：点击切换大小">Aa</button>
+      <button class="lyric-full-close lf-hbtn" id="lfSearchBtn" title="搜索 / 更换歌词">词</button>
+      <button class="lyric-full-close lf-hbtn" id="lfCardBtn" title="生成歌词卡片">🎴</button>
       <button class="lyric-full-close" id="lyricFullClose" title="退出全屏歌词（Esc）">✕</button>
     </div>
     <!-- 正在播放式主视觉（2026-12-16）：大封面居中主角，歌名/歌手在下，歌词排更下方 -->
@@ -920,6 +955,23 @@
         </button>
         <button class="lf-btn" id="lfNext" title="下一首"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
       </div>
+    </div>
+  </div>
+
+  <!-- 歌词搜索弹窗（2026-12-16）：按「歌名 + 歌手」搜歌词并应用到当前曲目 -->
+  <div class="ls-dlg" id="lyricSearchDlg">
+    <div class="ls-box">
+      <div class="ls-head"><span id="lsTitle">🔍 搜索歌词</span><button class="ls-x" id="lsClose" title="关闭">✕</button></div>
+      <div class="ls-sub" id="lsSub"></div>
+      <div class="ls-list" id="lsList"></div>
+    </div>
+  </div>
+
+  <!-- 歌词卡片预览弹窗（2026-12-16）：封面 + 当前歌词句 + 歌名 → PNG -->
+  <div class="ls-dlg" id="cardDlg">
+    <div class="cd-box">
+      <img id="cardImg" alt="歌词卡片">
+      <div class="cd-act"><button id="cardSaveBtn">💾 保存图片</button><button id="cardCloseBtn">取消</button></div>
     </div>
   </div>
 
@@ -3346,6 +3398,15 @@
 
   function step(dir) {
     if (!S.queue.length) return;
+    // 电台（2026-12-16）：顺序模式末曲播完不回头循环，自动续相似歌曲；失败回落正常切歌
+    if (radioOn && dir > 0 && S.mode !== 'shuffle' && S.currentIndex === S.queue.length - 1) {
+      extendRadio(true, () => stepNow(dir));
+      return;
+    }
+    stepNow(dir);
+  }
+  function stepNow(dir) {
+    if (!S.queue.length) return;
     let i;
     if (S.mode === 'shuffle') {
       do { i = Math.floor(Math.random() * S.queue.length); }
@@ -3359,6 +3420,65 @@
     loadAndPlay(S.queue[i]);
   }
 
+  /* ---------- 相似歌曲电台（2026-12-16） ----------
+     网易云相似歌曲接口已死（api/discovery/similar/song 404，实测），改用歌手名搜索后过滤同歌手。
+     播放栏 📻 切换：开启即追加一批，且顺序模式队列播完自动续相似歌曲（step() 末尾拦截）。 */
+  let radioOn = false;
+  try { radioOn = localStorage.getItem('mh_radio') === '1'; } catch {}
+  let _radioBusy = false;
+  function renderRadioBtn() { const b = $('#radioBtn'); if (b) b.classList.toggle('on', radioOn); }
+  async function fetchSimilarFor(t) {
+    const artist = String((t && t.artistName) || '').split(/[\/&,，、]/)[0].trim();
+    if (!artist || !window.desktop || !window.desktop.netSearch) return [];
+    const res = await window.desktop.netSearch(artist, 1, 30);
+    const list = (res && res.tracks) || [];
+    const seen = new Set(S.queue.map(x => String(x.onlineId || x.path || '')));
+    const me = String((t && t.onlineId) || '');
+    const out = [];
+    for (const x of list) {
+      if (!String(x.artistName || '').includes(artist)) continue;
+      const id = String(x.onlineId || '');
+      if (!id || id === me || seen.has(id)) continue;
+      seen.add(id); out.push(x);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+  // auto=true：队列播完触发；失败/无结果执行 fallback（正常切歌），绝不卡死
+  async function extendRadio(auto, fallback) {
+    if (_radioBusy) { if (fallback) fallback(); return; }
+    const t = S.queue[S.currentIndex];
+    if (!t) { if (fallback) fallback(); return; }
+    _radioBusy = true;
+    let added = 0;
+    try {
+      const list = await fetchSimilarFor(t);
+      added = list.length;
+      if (added) {
+        const startIdx = S.queue.length;
+        S.queue.push(...list);
+        persistSession(); render();
+        if (auto) { S.currentIndex = startIdx; loadAndPlay(S.queue[startIdx]); }
+      }
+    } catch (e) { console.log('[radio] extend failed:', e && e.message); }
+    finally { _radioBusy = false; }
+    if (!added) {
+      toast(auto ? '电台：没找到相似歌曲，继续原队列' : '电台：没找到相似歌曲', 'err');
+      if (fallback) fallback();
+    } else {
+      toast(auto ? '📻 电台：接着播 ' + added + ' 首相似歌曲' : '📻 已加入 ' + added + ' 首相似歌曲');
+    }
+  }
+  $('#radioBtn').onclick = () => {
+    radioOn = !radioOn;
+    try { localStorage.setItem('mh_radio', radioOn ? '1' : '0'); } catch {}
+    renderRadioBtn();
+    if (!radioOn) { toast('电台已关闭'); return; }
+    if (S.currentIndex < 0 || !S.queue.length) { toast('📻 电台已开启：播放一首歌后，队列播完会自动续相似歌曲'); return; }
+    toast('📻 电台已开启：队列播完自动续相似歌曲（再点关闭）');
+    extendRadio(false);
+  };
+  renderRadioBtn();
   /* ---------- 淡入淡出 crossfade（2026-12-06）：双音频元素真重叠 ----------
      旧曲渐弱 + 新曲渐强同时进行（rAF 逐帧、element.volume），到点交换激活引用 audio=nxt；
      两元素都接进同一 EQ 滤波链（eqSrcNodes），过图后 element.volume 斜坡依然生效；
@@ -3546,8 +3666,10 @@
           }
         }
         // 淡入淡出触发（2026-12-06）：剩 S.xfade 秒时开始真重叠渐强渐弱（每首只触发一次）
+        // 电台开启且顺序模式末曲：不淡入淡出回头循环，留给 ended→step→extendRadio 续相似歌曲（2026-12-16）
+        const _radioWrap = radioOn && S.mode === 'order' && S.currentIndex === S.queue.length - 1;
         if (S.xfade > 0 && S.mode !== 'one' && S.queue.length > 1 && S.currentIndex >= 0 && !_xfading &&
-            remain > 0 && remain <= S.xfade && S._xfadeFor !== tid(S.queue[S.currentIndex])) {
+            remain > 0 && remain <= S.xfade && S._xfadeFor !== tid(S.queue[S.currentIndex]) && !_radioWrap) {
           S._xfadeFor = tid(S.queue[S.currentIndex]);
           let ni;
           if (S.mode === 'order') ni = (S.currentIndex + 1) % S.queue.length;
@@ -4091,7 +4213,33 @@
     return out;
   }
 
+  /* ---------- 歌词缓存（2026-12-16）：「搜索歌词」应用结果与本地兜底结果按曲目 key 存 localStorage，
+     下次播放直接命中不再联网。key：在线歌 id:onlineId，本地歌 q:歌名|歌手 ---------- */
+  function lyricKey(t) {
+    if (!t) return '';
+    return t.onlineId ? 'id:' + t.onlineId : 'q:' + String(t.trackName || '') + '|' + String(t.artistName || '');
+  }
+  function lyricCacheGet(t) {
+    try { const c = JSON.parse(localStorage.getItem('mh_lyric_cache') || '{}'); return c[lyricKey(t)] || null; } catch { return null; }
+  }
+  function lyricCacheSet(t, v) {
+    try {
+      const c = JSON.parse(localStorage.getItem('mh_lyric_cache') || '{}');
+      c[lyricKey(t)] = v;
+      localStorage.setItem('mh_lyric_cache', JSON.stringify(c));
+    } catch {}
+  }
+
   async function loadLyric(t, fbId, fbSrc) {
+    // 缓存命中：之前用「搜索歌词」应用过的歌词直接用，不联网（2026-12-16）
+    const _cached = lyricCacheGet(t);
+    if (_cached && _cached.lrc) {
+      lyricLines = parseLrc(_cached.lrc);
+      lyricTrans = _cached.tlyric ? parseLrc(_cached.tlyric) : [];
+      lastLyricIdx = -1;
+      renderLyric();
+      return;
+    }
     lyricLines = [];
     lyricTrans = [];
     renderLyric();
@@ -4148,6 +4296,7 @@
               ]);
               lrc = l;
               lyricTrans = tr ? parseLrc(tr) : [];
+              if (lrc) lyricCacheSet(t, { lrc: lrc, tlyric: tr || '' });   // 缓存（2026-12-16）：下次不再重搜
               console.log('[lyric] fallback lyric from', best.onlineId, lrc ? 'ok' : 'null');
             }
           }
@@ -4308,7 +4457,7 @@
       $('#lfCover').style.display = 'none'; $('#lfBg').classList.remove('has-art');
     }
     if (!lyricLines.length) {
-      lyricFullBody.innerHTML = '<div class="lyric-full-empty"><span class="big">🖤</span>这首歌暂无歌词<br><small style="opacity:.6">可退出全屏继续收听，或搜索现场版歌词</small></div>';
+      lyricFullBody.innerHTML = '<div class="lyric-full-empty"><span class="big">🖤</span>这首歌暂无歌词<br><small style="opacity:.6">可退出全屏继续收听，或搜索现场版歌词</small><br><button class="ls-btn" id="lyricSearchBtn">🔍 搜索歌词</button></div>';
       return;
     }
     const tmap = {};   // 翻译对齐（同小面板逻辑）
@@ -4368,7 +4517,195 @@
 
   $('#lyricFullBtn').onclick = () => lyricFullOn ? closeLyricFull() : openLyricFull();
   $('#lyricFullClose').onclick = closeLyricFull;
-  document.addEventListener('keydown', (e) => { if (lyricFullOn && e.key === 'Escape') closeLyricFull(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    // 弹窗优先于全屏歌词（2026-12-16）
+    const _lsDlg = $('#lyricSearchDlg');
+    if (_lsDlg && _lsDlg.classList.contains('show')) { _lsDlg.classList.remove('show'); return; }
+    const _cdDlg = $('#cardDlg');
+    if (_cdDlg && _cdDlg.classList.contains('show')) { _cdDlg.classList.remove('show'); return; }
+    if (lyricFullOn) closeLyricFull();
+  });
+
+  /* ---------- 全屏歌词字号（2026-12-16）：Aa 循环 4 档，localStorage 持久化 ---------- */
+  const LFS_STEPS = [1, 1.25, 1.5, 0.85];
+  const LFS_NAMES = ['标准', '大', '特大', '小'];
+  let lfsIdx = 0;
+  try { const v = parseFloat(localStorage.getItem('mh_lfs')); const ix = LFS_STEPS.indexOf(v); if (ix >= 0) lfsIdx = ix; } catch {}
+  function applyLfs() {
+    document.documentElement.style.setProperty('--lfs', String(LFS_STEPS[lfsIdx]));
+  }
+  applyLfs();
+  $('#lfFontBtn').onclick = () => {
+    lfsIdx = (lfsIdx + 1) % LFS_STEPS.length;
+    try { localStorage.setItem('mh_lfs', String(LFS_STEPS[lfsIdx])); } catch {}
+    applyLfs();
+    toast('歌词字号：' + LFS_NAMES[lfsIdx]);
+  };
+
+  /* ---------- 歌词搜索（2026-12-16）：按「歌名 + 歌手」搜索，结果应用到当前曲目并缓存 ---------- */
+  function openLyricSearch() {
+    const t = S.queue[S.currentIndex];
+    if (!t) { toast('先播放一首歌再搜歌词', 'err'); return; }
+    const dlg = $('#lyricSearchDlg');
+    $('#lsTitle').textContent = '🔍 搜索歌词';
+    $('#lsSub').textContent = '当前：' + (t.trackName || '') + ' · ' + (t.artistName || '');
+    $('#lsList').innerHTML = '<div class="ls-loading">搜索中…</div>';
+    dlg.classList.add('show');
+    const q = [t.trackName, t.artistName].filter(x => x && String(x).trim()).join(' ').trim();
+    window.desktop.netSearch(q, 1, 15).then(res => {
+      const list = ((res && res.tracks) || []).filter(x => x && x.onlineId).slice(0, 10);
+      if (!list.length) { $('#lsList').innerHTML = '<div class="ls-loading">没搜到相关歌曲</div>'; return; }
+      $('#lsList').innerHTML = list.map((x, i) =>
+        `<div class="ls-row" data-i="${i}"><div class="ls-row-t"><b>${esc(x.trackName)}</b><span>${esc(x.artistName)}</span></div><div class="ls-row-a">${esc(x.collectionName || '')}</div><div class="ls-row-go">应用</div></div>`
+      ).join('');
+      $('#lsList').querySelectorAll('.ls-row').forEach(el => {
+        el.onclick = () => applySearchedLyric(list[+el.dataset.i]);
+      });
+    }).catch(() => { $('#lsList').innerHTML = '<div class="ls-loading">搜索失败，请重试</div>'; });
+  }
+  async function applySearchedLyric(x) {
+    if (!x || !x.onlineId) return;
+    $('#lsList').innerHTML = '<div class="ls-loading">拉取歌词中…</div>';
+    try {
+      const [l, tr] = await Promise.all([
+        window.desktop.netLyric(x.onlineId),
+        window.desktop.netTlyric ? window.desktop.netTlyric(x.onlineId) : Promise.resolve(null),
+      ]);
+      if (!l) { $('#lsList').innerHTML = '<div class="ls-loading">这首也没拉到歌词，换一首试试</div>'; return; }
+      const t = S.queue[S.currentIndex];
+      if (t) lyricCacheSet(t, { lrc: l, tlyric: tr || '' });   // 缓存：下次播放直接命中
+      lyricLines = parseLrc(l);
+      lyricTrans = tr ? parseLrc(tr) : [];
+      lastLyricIdx = -1;
+      renderLyric();   // 小面板 + 全屏歌词同步
+      $('#lyricSearchDlg').classList.remove('show');
+      toast('✅ 歌词已应用：' + (x.trackName || ''));
+    } catch (e) {
+      $('#lsList').innerHTML = '<div class="ls-loading">歌词拉取失败，请重试</div>';
+    }
+  }
+  $('#lfSearchBtn').onclick = openLyricSearch;
+  $('#lsClose').onclick = () => $('#lyricSearchDlg').classList.remove('show');
+  $('#lyricSearchDlg').addEventListener('click', (e) => { if (e.target === $('#lyricSearchDlg')) $('#lyricSearchDlg').classList.remove('show'); });
+  // 空状态「搜索歌词」按钮（innerHTML 每次重建 → 事件委托）
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#lyricSearchBtn')) openLyricSearch(); });
+  /* ---------- 歌词卡片（2026-12-16）：封面 + 当前歌词句 + 歌名 → 900×500 PNG ----------
+     封面经主进程 net:image 代理（canvas 跨域污染）；无封面画占位渐变，绝不阻塞出图。 */
+  function currentLyricText() {
+    if (!lyricLines.length) return '';
+    let idx = lastLyricIdx;
+    if (idx < 0 || !lyricLines[idx] || lyricLines[idx].time < 0) {
+      const cur = audio.currentTime + lyricOffOf(S.queue[S.currentIndex]);
+      idx = -1;
+      for (let i = 0; i < lyricLines.length; i++) { const tt = lyricLines[i].time; if (tt >= 0 && tt <= cur) idx = i; }
+    }
+    const l = lyricLines[idx >= 0 ? idx : 0];
+    return (l && l.text) || '';
+  }
+  function wrapCanvasText(g, text, maxW) {
+    const out = []; let cur = '';
+    for (const ch of String(text)) {
+      if (cur && g.measureText(cur + ch).width > maxW) { out.push(cur); cur = ch; }
+      else cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  let _cardDataUrl = '';
+  function showCardPreview(dataUrl) {
+    _cardDataUrl = dataUrl;
+    $('#cardImg').src = dataUrl;
+    $('#cardDlg').classList.add('show');
+  }
+  async function makeLyricCard() {
+    const t = S.queue[S.currentIndex];
+    if (!t) { toast('先播放一首歌再生成卡片', 'err'); return; }
+    const btn = $('#lfCardBtn'); btn.disabled = true;
+    try {
+      // 封面：主进程代理拉取转 dataURL；失败/无封面走占位
+      let coverImg = null;
+      const covUrl = t.artworkUrl100 ? art(t) : coverOf(t);
+      const cov600 = covUrl ? String(covUrl).replace('100x100', '600x600') : '';
+      if (cov600 && window.desktop.netImage) {
+        try {
+          const durl = await window.desktop.netImage(cov600);
+          if (durl) coverImg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = durl; });
+        } catch {}
+      }
+      const line = currentLyricText() || t.trackName || '♪';
+      const cv = document.createElement('canvas'); cv.width = 900; cv.height = 500;
+      const g = cv.getContext('2d');
+      let accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim();
+      if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(accent)) accent = '#ff006e';
+      // 背景：深色渐变 + accent 光晕
+      const bg = g.createLinearGradient(0, 0, 900, 500);
+      bg.addColorStop(0, '#151226'); bg.addColorStop(1, '#0a0a12');
+      g.fillStyle = bg; g.fillRect(0, 0, 900, 500);
+      const glow = g.createRadialGradient(780, 60, 20, 780, 60, 460);
+      glow.addColorStop(0, accent + '2e'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = glow; g.fillRect(0, 0, 900, 500);
+      // 左侧封面 350×350 圆角（cover-fit 裁切；无封面画占位）
+      const CX = 50, CY = 75, CS = 350, CR = 24;
+      g.save();
+      g.beginPath();
+      if (g.roundRect) g.roundRect(CX, CY, CS, CS, CR); else g.rect(CX, CY, CS, CS);
+      g.clip();
+      if (coverImg) {
+        const ir = coverImg.width / coverImg.height;
+        let sw = coverImg.width, sh = coverImg.height, sx = 0, sy = 0;
+        if (ir > 1) { sw = coverImg.height; sx = (coverImg.width - sw) / 2; } else { sh = coverImg.width; sy = (coverImg.height - sh) / 2; }
+        g.drawImage(coverImg, sx, sy, sw, sh, CX, CY, CS, CS);
+      } else {
+        const pg = g.createLinearGradient(CX, CY, CX + CS, CY + CS);
+        pg.addColorStop(0, '#232038'); pg.addColorStop(1, '#141221');
+        g.fillStyle = pg; g.fillRect(CX, CY, CS, CS);
+        g.fillStyle = 'rgba(255,255,255,.25)'; g.font = '120px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('♪', CX + CS / 2, CY + CS / 2);
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(CX + .5, CY + .5, CS - 1, CS - 1, CR); else g.rect(CX, CY, CS, CS);
+      g.stroke();
+      // 右侧：accent 短条 + 歌词句（自动缩字号，最多 3 行）+ 歌名·歌手 + 水印
+      const TX = 448, TW = 900 - TX - 50;
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.fillStyle = accent; g.fillRect(TX, 118, 44, 5);
+      let fs = 46;
+      g.font = `800 ${fs}px "Microsoft YaHei", sans-serif`;
+      let lines = wrapCanvasText(g, line, TW);
+      while (lines.length > 3 && fs > 24) { fs -= 4; g.font = `800 ${fs}px "Microsoft YaHei", sans-serif`; lines = wrapCanvasText(g, line, TW); }
+      g.fillStyle = '#fff';
+      g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 12; g.shadowOffsetY = 3;
+      let ty = 180;
+      for (const ln of lines.slice(0, 3)) { g.fillText(ln, TX, ty); ty += Math.round(fs * 1.42); }
+      g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
+      const meta = '《' + (t.trackName || '') + '》 · ' + (t.artistName || '');
+      let mfs = 20; g.font = `${mfs}px "Microsoft YaHei", sans-serif`;
+      while (g.measureText(meta).width > TW && mfs > 13) { mfs -= 1; g.font = `${mfs}px "Microsoft YaHei", sans-serif`; }
+      g.fillStyle = 'rgba(255,255,255,.6)';
+      g.fillText(meta, TX, 420);
+      g.font = '13px "Microsoft YaHei", sans-serif'; g.fillStyle = 'rgba(255,255,255,.28)'; g.textAlign = 'right';
+      g.fillText('音集 MusicHub', 860, 462);
+      showCardPreview(cv.toDataURL('image/png'));
+    } catch (e) {
+      console.log('[card] make failed:', e && e.message);
+      toast('卡片生成失败', 'err');
+    } finally { btn.disabled = false; }
+  }
+  $('#lfCardBtn').onclick = makeLyricCard;
+  $('#cardCloseBtn').onclick = () => $('#cardDlg').classList.remove('show');
+  $('#cardDlg').addEventListener('click', (e) => { if (e.target === $('#cardDlg')) $('#cardDlg').classList.remove('show'); });
+  $('#cardSaveBtn').onclick = async () => {
+    if (!_cardDataUrl) return;
+    const btn = $('#cardSaveBtn'); btn.disabled = true;
+    try {
+      const r = await window.desktop.cardSave(_cardDataUrl, 'MusicHub歌词卡片');
+      if (r && r.ok) { toast('💾 已保存：' + r.path); $('#cardDlg').classList.remove('show'); }
+      else if (r && r.err) toast('保存失败：' + r.err, 'err');
+    } finally { btn.disabled = false; }
+  };
   // 双击空白处退出（点在歌词行上则不关，避免误触）
   lyricFullEl.addEventListener('dblclick', (e) => { if (e.target.closest('.lyric-line')) return; closeLyricFull(); });
   // 点击歌词行跳转（同小面板逻辑；暂停中也允许，点了自动起播）

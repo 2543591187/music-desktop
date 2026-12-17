@@ -1123,6 +1123,37 @@ ipcMain.handle('net:tlyric', async (_e, id) => {
     } catch (e2) { return null; }
   }
 });
+// 图片转 dataURL（歌词卡片封面，2026-12-16）：渲染层 canvas 对跨域图会污染，主进程代理拉取转 base64
+ipcMain.handle('net:image', async (_e, url) => {
+  try {
+    if (!/^https?:\/\//i.test(String(url || ''))) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' }, signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 12 * 1024 * 1024) return null;
+    const ct = String(r.headers.get('content-type') || '').split(';')[0];
+    return 'data:' + (ct.startsWith('image/') ? ct : 'image/jpeg') + ';base64,' + buf.toString('base64');
+  } catch (e) { console.log('[net:image] failed:', e && e.message); return null; }
+});
+// 保存歌词卡片（2026-12-16）：dataURL → 用户选位置 → 写 PNG
+ipcMain.handle('card:save', async (_e, dataUrl, name) => {
+  try {
+    const b64 = String(dataUrl || '').replace(/^data:image\/\w+;base64,/, '');
+    if (!b64) return { ok: false, err: 'empty data' };
+    const buf = Buffer.from(b64, 'base64');
+    const res = await dialog.showSaveDialog(win, {
+      title: '保存歌词卡片',
+      defaultPath: path.join(app.getPath('pictures'), (name || 'MusicHub歌词卡片') + '.png'),
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, cancelled: true };
+    fs.writeFileSync(res.filePath, buf);
+    return { ok: true, path: res.filePath };
+  } catch (e) { return { ok: false, err: e && e.message }; }
+});
 // 本地曲目同名 .lrc 歌词
 ipcMain.handle('lib:read-lrc', (_e, audioPath) => {
   try {
