@@ -132,8 +132,19 @@ public class LoginWebActivity extends Activity {
         @Override
         public void run() {
             if (done || web == null) return;
-            String ck = CookieManager.getInstance().getCookie(COOKIE_URL, COOKIE_KEY);
-            if (ck != null && ck.startsWith("MUSIC_U=") && ck.length() > "MUSIC_U=".length() + 8) {
+            // 公共 SDK 只有单参 getCookie(url)（双参是 @hide）；从全量 cookie 串解析 MUSIC_U 段
+            String all0 = CookieManager.getInstance().getCookie(COOKIE_URL);
+            boolean hasMu = false;
+            if (all0 != null) {
+                int i = all0.indexOf(COOKIE_KEY + "=");
+                if (i >= 0) {
+                    String rest = all0.substring(i + COOKIE_KEY.length() + 1);
+                    int semi = rest.indexOf(';');
+                    String val = (semi >= 0 ? rest.substring(0, semi) : rest).trim();
+                    hasMu = val.length() > 8;
+                }
+            }
+            if (hasMu) {
                 done = true;
                 handler.postDelayed(() -> {
                     String all = CookieManager.getInstance().getCookie(COOKIE_URL);
