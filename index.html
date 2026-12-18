@@ -3398,9 +3398,23 @@
 
   function step(dir) {
     if (!S.queue.length) return;
-    // 电台（2026-12-16）：顺序模式末曲播完不回头循环，自动续相似歌曲；失败回落正常切歌
+    // 电台（2026-12-16/17 修复）：顺序模式末曲播完不回头循环，续相似歌曲。
+    // 预取命中→零等待续播；未命中→先正常切歌（零等待）+后台补加，绝不卡在网络上等。
     if (radioOn && dir > 0 && S.mode !== 'shuffle' && S.currentIndex === S.queue.length - 1) {
-      extendRadio(true, () => stepNow(dir));
+      const lastT = S.queue[S.queue.length - 1];
+      if (S._radioPre && S._radioPreFor === tid(lastT) && S._radioPre.length) {
+        const list = S._radioPre;
+        S._radioPre = null;
+        const startIdx = S.queue.length;
+        S.queue.push(...list);
+        persistSession(); render();
+        toast('📻 电台：接着播 ' + list.length + ' 首相似歌曲');
+        S.currentIndex = startIdx;
+        loadAndPlay(S.queue[startIdx]);
+        return;
+      }
+      stepNow(dir);
+      addSimilarToQueue(lastT);
       return;
     }
     stepNow(dir);
@@ -3444,39 +3458,30 @@
     }
     return out;
   }
-  // auto=true：队列播完触发；失败/无结果执行 fallback（正常切歌），绝不卡死
-  async function extendRadio(auto, fallback) {
-    if (_radioBusy) { if (fallback) fallback(); return; }
-    const t = S.queue[S.currentIndex];
-    if (!t) { if (fallback) fallback(); return; }
+  // 追加相似歌曲到队尾（不打断当前播放）。2026-12-17 重构：原 extendRadio 在末曲切歌时
+  // 同步等网络（搜索挂起=最长 15s 卡切歌，用户实测反馈「切歌很慢」）；现在切歌路径零网络等待。
+  async function addSimilarToQueue(t, quiet) {
+    if (_radioBusy || !t) return 0;
     _radioBusy = true;
     let added = 0;
     try {
       const list = await fetchSimilarFor(t);
       added = list.length;
-      if (added) {
-        const startIdx = S.queue.length;
-        S.queue.push(...list);
-        persistSession(); render();
-        if (auto) { S.currentIndex = startIdx; loadAndPlay(S.queue[startIdx]); }
-      }
-    } catch (e) { console.log('[radio] extend failed:', e && e.message); }
+      if (added) { S.queue.push(...list); persistSession(); render(); }
+    } catch (e) { console.log('[radio] add failed:', e && e.message); }
     finally { _radioBusy = false; }
-    if (!added) {
-      toast(auto ? '电台：没找到相似歌曲，继续原队列' : '电台：没找到相似歌曲', 'err');
-      if (fallback) fallback();
-    } else {
-      toast(auto ? '📻 电台：接着播 ' + added + ' 首相似歌曲' : '📻 已加入 ' + added + ' 首相似歌曲');
-    }
+    if (!added) { if (!quiet) toast('电台：没找到相似歌曲', 'err'); }
+    else if (!quiet) toast('📻 已加入 ' + added + ' 首相似歌曲');
+    return added;
   }
   $('#radioBtn').onclick = () => {
     radioOn = !radioOn;
     try { localStorage.setItem('mh_radio', radioOn ? '1' : '0'); } catch {}
     renderRadioBtn();
-    if (!radioOn) { toast('电台已关闭'); return; }
+    if (!radioOn) { S._radioPre = null; toast('电台已关闭'); return; }
     if (S.currentIndex < 0 || !S.queue.length) { toast('📻 电台已开启：播放一首歌后，队列播完会自动续相似歌曲'); return; }
     toast('📻 电台已开启：队列播完自动续相似歌曲（再点关闭）');
-    extendRadio(false);
+    addSimilarToQueue(S.queue[S.currentIndex]);
   };
   renderRadioBtn();
   /* ---------- 淡入淡出 crossfade（2026-12-06）：双音频元素真重叠 ----------
@@ -3666,7 +3671,7 @@
           }
         }
         // 淡入淡出触发（2026-12-06）：剩 S.xfade 秒时开始真重叠渐强渐弱（每首只触发一次）
-        // 电台开启且顺序模式末曲：不淡入淡出回头循环，留给 ended→step→extendRadio 续相似歌曲（2026-12-16）
+        // 电台开启且顺序模式末曲：不淡入淡出回头循环，留给 ended→step 走预取续播/后台补加（2026-12-16/17）
         const _radioWrap = radioOn && S.mode === 'order' && S.currentIndex === S.queue.length - 1;
         if (S.xfade > 0 && S.mode !== 'one' && S.queue.length > 1 && S.currentIndex >= 0 && !_xfading &&
             remain > 0 && remain <= S.xfade && S._xfadeFor !== tid(S.queue[S.currentIndex]) && !_radioWrap) {
@@ -3675,6 +3680,14 @@
           if (S.mode === 'order') ni = (S.currentIndex + 1) % S.queue.length;
           else { do { ni = Math.floor(Math.random() * S.queue.length); } while (S.queue.length > 1 && ni === S.currentIndex); }
           crossfadeTo(ni);
+        }
+        // 电台预取（2026-12-17）：末曲在播时后台预拉相似歌曲，末曲切歌零等待（按曲目 tid 键控，队列变动自动失效）
+        if (radioOn && S.mode !== 'shuffle' && S.queue.length > 1 && S.currentIndex === S.queue.length - 1 &&
+            !_radioBusy && !S._radioPre && S._radioPreFor !== tid(S.queue[S.currentIndex])) {
+          S._radioPreFor = tid(S.queue[S.currentIndex]);
+          fetchSimilarFor(S.queue[S.currentIndex])
+            .then(list => { if (list && list.length) S._radioPre = list; })
+            .catch(() => {});
         }
       }
     }
