@@ -96,6 +96,11 @@ public class LoginWebActivity extends Activity {
         s.setUserAgentString(DESKTOP_UA);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
+        // 双指缩放：桌面页缩排后字号小，允许放大输入手机号/验证码
+        // （setSupportZoom/setBuiltInZoomControls 在 API33+ 已废弃但无害；旧版 WebView 仍依赖它们）
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
