@@ -1,0 +1,96 @@
+/* ============================================================================
+ * mobile.css — 音集 MusicHub 安卓竖屏适配（M2）
+ * ----------------------------------------------------------------------------
+ * 仅 www 构建注入（sync-www.js 复制 + <link>），桌面 index.html 零改动。
+ * 所有规则限定在 html.mh-mobile 下（adapter.js 启动时加类）——桌面没有该类、
+ * 也不加载本文件，双重保险零影响。
+ * 布局策略：
+ *   侧边栏 → 左侧抽屉（汉堡按钮开关 + 遮罩，导航/数据源切换都在抽屉里）
+ *   主区全宽；播放栏改两行（信息+歌词入口 / 传输控制+进度条）
+ *   EdgeToEdge 全面屏 safe-area（viewport-fit=cover 已由 sync 注入）
+ * ========================================================================== */
+
+/* ===== 抽屉侧边栏 ===== */
+html.mh-mobile .sidebar {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 210;
+  width: min(80vw, 300px);
+  transform: translateX(-105%);
+  transition: transform .24s ease;
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(13,13,22,.98);
+  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  box-shadow: 10px 0 44px rgba(0,0,0,.55);
+  border-right: 1px solid var(--border);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+html.mh-mobile .sidebar.open { transform: translateX(0); }
+
+/* 遮罩 + 汉堡按钮（元素由 adapter.js 动态插入） */
+html.mh-mobile .mh-sb-mask {
+  position: fixed; inset: 0; z-index: 205; background: rgba(0,0,0,.5);
+  opacity: 0; pointer-events: none; transition: opacity .24s;
+}
+html.mh-mobile .mh-sb-mask.show { opacity: 1; pointer-events: auto; }
+html.mh-mobile .mh-burger {
+  position: fixed; z-index: 220;
+  top: calc(10px + env(safe-area-inset-top)); left: 10px;
+  width: 42px; height: 42px; border-radius: 12px;
+  background: var(--panel-2, rgba(255,255,255,.08));
+  border: 1px solid var(--border-hi, rgba(255,255,255,.14));
+  color: var(--text); display: grid; place-items: center;
+  font-size: 19px; line-height: 1; cursor: pointer; padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+html.mh-mobile .mh-burger:active { transform: scale(.93); }
+
+/* ===== 主区（左侧留 62px 给汉堡按钮） ===== */
+html.mh-mobile .main-head { padding: calc(12px + env(safe-area-inset-top)) 14px 0 62px; gap: 8px; }
+html.mh-mobile .main-head h1 { font-size: 19px; }
+html.mh-mobile .content { padding: 12px 12px 16px; }
+
+/* ===== 播放栏：两行布局 ===== */
+html.mh-mobile .playerbar {
+  height: auto;
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+}
+html.mh-mobile .np { order: 1; flex: 1 1 auto; min-width: 0; gap: 10px; }
+html.mh-mobile .np-cover { width: 44px; height: 44px; border-radius: 9px; }
+html.mh-mobile .np-title { font-size: 13.5px; }
+html.mh-mobile .right { order: 2; flex: 0 0 auto; display: flex; align-items: center; gap: 0; }
+html.mh-mobile #muteBtn, html.mh-mobile .vol-wrap { display: none; }  /* 用实体音量键 */
+html.mh-mobile .lyric-toggle, html.mh-mobile .lyric-full-btn { font-size: 0; padding: 9px; gap: 0; }
+html.mh-mobile .lyric-toggle svg, html.mh-mobile .lyric-full-btn svg { width: 18px; height: 18px; }
+html.mh-mobile #radioBtn { width: 40px; height: 40px; }
+html.mh-mobile .ctrl { order: 3; flex: 1 1 100%; gap: 5px; }
+html.mh-mobile .ctrl-row { justify-content: center; gap: 6px; width: 100%; }
+html.mh-mobile .ab-wrap, html.mh-mobile .ab-spacer { display: none; }  /* A-B 循环桌面专属 */
+html.mh-mobile .cbtn { width: 40px; height: 40px; }
+html.mh-mobile .pp { width: 46px; height: 46px; }
+html.mh-mobile .mode-btn { width: auto; min-width: 40px; padding: 0 7px; font-size: 11px; }
+html.mh-mobile .prog-row { width: 100%; gap: 8px; }
+
+/* ===== 浮动面板（歌词面板 / 批量下载进度） ===== */
+html.mh-mobile .lyric-panel {
+  left: 10px; right: 10px; width: auto;
+  bottom: calc(118px + env(safe-area-inset-bottom));
+  max-height: 42vh; padding: 14px 16px;
+}
+html.mh-mobile #dlPanel {
+  left: 10px; right: 10px; width: auto; transform: none;
+  bottom: calc(118px + env(safe-area-inset-bottom));
+  max-height: 34vh;
+}
+
+/* ===== 触控目标与字号 ===== */
+html.mh-mobile .nav-item { padding: 12px 10px; font-size: 14px; border-radius: 10px; }
+html.mh-mobile .src-btn { padding: 9px 6px; }
+html.mh-mobile .side-search { padding: 10px 12px; }
+html.mh-mobile #searchInput { font-size: 15px; }
+html.mh-mobile .btn { padding: 11px 18px; }
+html.mh-mobile .modal { width: 94vw; max-height: 88vh; padding: 16px; }
+html.mh-mobile .qr-img-wrap { width: min(260px, 72vw); height: min(260px, 72vw); }
+
+/* ===== 全屏歌词：桌面已有 @media(max-width:720px) 收紧规则，
+   手机 CSS 宽度 < 720 自动命中，此处无需重复 ===== */

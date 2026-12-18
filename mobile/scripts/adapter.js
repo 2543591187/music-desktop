@@ -13,6 +13,44 @@
  * ========================================================================== */
 import { CapacitorHttp } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
+import { Filesystem as CapFilesystem } from '@capacitor/filesystem';
+import { Share as CapShare } from '@capacitor/share';
+
+/* ------------------------------ 手机壳：竖屏适配开关 + 抽屉导航（M2） ------------------------------ */
+// html.mh-mobile：mobile.css 全部规则限定此类（桌面版不加载 mobile.css，双重保险零影响）
+try { document.documentElement.classList.add('mh-mobile'); } catch (e) { /* ignore */ }
+
+document.addEventListener('DOMContentLoaded', () => {
+  try {
+    const sidebar = document.querySelector('.sidebar');
+    if (!sidebar) return;
+    const mask = document.createElement('div');
+    mask.className = 'mh-sb-mask';
+    const burger = document.createElement('button');
+    burger.className = 'mh-burger';
+    burger.setAttribute('aria-label', '打开导航');
+    burger.textContent = '\u2630'; // ☰
+    document.body.appendChild(mask);
+    document.body.appendChild(burger);
+    const close = () => { sidebar.classList.remove('open'); mask.classList.remove('show'); };
+    burger.addEventListener('click', () => {
+      if (sidebar.classList.contains('open')) close();
+      else { sidebar.classList.add('open'); mask.classList.add('show'); }
+    });
+    mask.addEventListener('click', close);
+    // 点导航项/数据源切换后自动收抽屉（事件委托，不影响渲染层自己的 handler）
+    sidebar.addEventListener('click', (e) => {
+      if (e.target.closest('.nav-item') || e.target.closest('.src-btn')) close();
+    });
+    // 返回键：抽屉开着先关抽屉，否则退出应用（SPA 无历史后退语义）
+    try {
+      CapApp.addListener('backButton', () => {
+        if (sidebar.classList.contains('open')) { close(); return; }
+        CapApp.exitApp();
+      });
+    } catch (e) { /* ignore */ }
+  } catch (e) { console.log('[adapter] drawer wiring failed:', e && e.message); }
+});
 
 /* ------------------------------ 底层请求（移植 main.js netJson/qqJson） ------------------------------ */
 const NE_UA = 'Mozilla/5.0'; // main.js netJson 同款（勿"优化"，端点可能校验）
@@ -307,6 +345,194 @@ async function qqLyric(mid) {
   } catch (e) { console.log('[adapter qq:lyric] failed mid=' + mid + ':', e && e.message); return null; }
 }
 
+/* ------------------------------ 歌单文本导入（M2：逐行移植 main.js net:import 1003-1105） ------------------------------ */
+// 并行 map（main.js parallelMap 语义：结果保序、单项异常不拖垮整体）
+async function parallelMap(items, concurrency, fn) {
+  const out = new Array(items.length);
+  let idx = 0;
+  const n = Math.min(concurrency || 1, Math.max(1, items.length));
+  const workers = [];
+  for (let w = 0; w < n; w++) {
+    workers.push((async () => {
+      while (idx < items.length) {
+        const i = idx++;
+        try { out[i] = await fn(items[i], i); } catch (e) { out[i] = undefined; }
+      }
+    })());
+  }
+  await Promise.all(workers);
+  return out;
+}
+
+async function netImport(text) {
+  const raw = String(text || '');
+  if (!raw.trim()) return { tracks: [], skipped: 0, playlistUrl: '' };
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const ids = []; const idSeen = new Set();
+  const queries = []; const qSeen = new Set();
+  let playlistUrl = '';
+  for (let line of lines) {
+    const idm = line.match(/song\?id=(\d+)/);
+    if (idm) { const id = idm[1]; if (!idSeen.has(id)) { idSeen.add(id); ids.push(id); } continue; }
+    if (/playlist\?id=\d+/.test(line)) {
+      const um = line.match(/https?:\/\/[^\s"'<>]+/);
+      if (um && !playlistUrl) playlistUrl = um[0];
+      continue;
+    }
+    line = line.replace(/^\d+\s*[.\)、\-]\s*/, '');   // 去掉行首序号
+    if (!line || line.length > 80) continue;
+    const k = line.replace(/\s+/g, '');
+    if (!qSeen.has(k)) { qSeen.add(k); queries.push(line); }
+  }
+  const tracks = []; const seenId = new Set();
+  const push = (t) => { if (!t || !t.onlineId || seenId.has(t.onlineId)) return false; seenId.add(t.onlineId); tracks.push(t); return true; };
+  // 1) 已知歌曲 ID：song/detail 批量（每批 100，并行 3 路）
+  const idChunks = [];
+  for (let i = 0; i < ids.length; i += 100) idChunks.push(ids.slice(i, i + 100));
+  const idResults = await parallelMap(idChunks, 3, async (chunk) => {
+    try {
+      const j = await netJson(`https://music.163.com/api/song/detail?ids=${encodeURIComponent('[' + chunk.join(',') + ']')}`);
+      return (j.songs || []).map(s => ({
+        onlineId: String(s.id), trackName: s.name || '',
+        artistName: (s.artists || []).map(a => a.name).join('/'),
+        collectionName: (s.album && s.album.name) || '',
+        duration: s.duration || 0,
+        cover: (s.album && s.album.picUrl) || '',
+      }));
+    } catch (e) { console.log('[adapter net:import] song/detail batch failed:', e && e.message); return []; }
+  });
+  for (const songs of idResults) (songs || []).forEach(t => push(t));
+  // 2) 按「歌名 - 歌手」逐行搜索，pickBest 评分（歌手命中 > 标题精确 > 前位）
+  const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+  const pickBest = (songs, qTitle, qArtist) => {
+    let best = null, bestScore = -1;
+    songs.forEach((it, i) => {
+      const tName = norm(it.name);
+      const tArt = (it.artists || []).map(a => norm(a.name)).join('/');
+      if (!tName || !(qTitle.includes(tName) || tName.includes(qTitle))) return;
+      let score = 0;
+      const artistHit = qArtist && (tArt.includes(qArtist) || norm(it.name).includes(qArtist));
+      if (artistHit) score += 4;
+      if (tName === qTitle) score += 3;
+      if (/(钢琴|吉他|Cover|翻唱|DJ|深情版|女声|男声|Beat|版)/.test(it.name)) score -= 2;
+      score += Math.max(0, 0.2 - i * 0.05);
+      if (score > bestScore) { bestScore = score; best = it; }
+    });
+    return best;
+  };
+  const qList = queries.slice(0, 100);
+  const qResults = await parallelMap(qList, 5, async (q) => {
+    const dash = q.indexOf('-');
+    const qTitle = norm(dash > 0 ? q.slice(0, dash) : q);
+    const qArtist = dash > 0 ? norm(q.slice(dash + 1)) : '';
+    let best = null;
+    try {
+      const j = await netJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(q)}&limit=20&offset=0&type=1`);
+      best = pickBest((j.result && j.result.songs) || [], qTitle, qArtist);
+      if (!best && qArtist) {   // 带歌手没找到，只用歌名再搜
+        const j2 = await netJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(qTitle)}&limit=20&offset=0&type=1`);
+        best = pickBest((j2.result && j2.result.songs) || [], qTitle, qArtist);
+      }
+    } catch (e) { console.log('[adapter net:import] search failed:', e && e.message); }
+    if (!best) return null;
+    return {
+      onlineId: String(best.id), trackName: best.name || '',
+      artistName: (best.artists || []).map(a => a.name).join('/'),
+      collectionName: (best.album && best.album.name) || '',
+      duration: best.duration || 0,
+      cover: (best.album && best.album.picUrl) || '',
+    };
+  });
+  for (const t of qResults) if (t) push(t);
+  // 3) 补封面（search API 的 album 不带 picUrl，统一 song/detail 批量回填）
+  const needCov = tracks.filter(t => !t.cover).map(t => t.onlineId);
+  const covChunks = [];
+  for (let i = 0; i < needCov.length; i += 100) covChunks.push(needCov.slice(i, i + 100));
+  const covResults = await parallelMap(covChunks, 3, (chunk) => batchCover(chunk));
+  for (const cm of covResults) if (cm) tracks.forEach(t => { if (!t.cover && cm[t.onlineId]) t.cover = cm[t.onlineId]; });
+  const totalReq = ids.length + queries.length;
+  return { tracks, skipped: Math.max(0, totalReq - tracks.length), playlistUrl };
+}
+
+/* ------------------------------ 下载（M2：CapacitorHttp 二进制 → Filesystem 写盘） ------------------------------ */
+const DL_SUBDIR = 'MusicHub/Downloads';
+const CARD_SUBDIR = 'MusicHub/Cards';
+let dlProgressCbs = [];
+function fireDlProgress(d) { dlProgressCbs.slice().forEach(cb => { try { cb(d); } catch (e) { /* ignore */ } }); }
+function onDlProgress(cb) {
+  if (typeof cb === 'function') dlProgressCbs.push(cb);
+  return () => { dlProgressCbs = dlProgressCbs.filter(x => x !== cb); };
+}
+// 安卓语义：无目录选择弹窗，固定应用下载目录（渲染层只判非 null）
+async function pickDownloadDir() { return 'MusicHub'; }
+function safeFileName(name, fallback) {
+  const s = String(name || '').replace(/[\\/:*?"<>|\r\n\t]/g, '_').slice(0, 120);
+  return s || fallback;
+}
+// base64 → 二进制写盘：先试公共 Documents，失败回退应用私有 Data（ROM scoped storage 差异）
+async function writeFileB64(subdir, name, b64) {
+  const safe = safeFileName(name, 'file.bin');
+  try {
+    return await CapFilesystem.writeFile({ path: subdir + '/' + safe, data: b64, directory: 'DOCUMENTS', recursive: true });
+  } catch (e1) {
+    console.log('[adapter fs] DOCUMENTS write failed, fallback DATA:', e1 && e1.message);
+    return await CapFilesystem.writeFile({ path: 'Downloads/' + safe, data: b64, directory: 'DATA', recursive: true });
+  }
+}
+async function netDownload(url, dir, name) {
+  try {
+    fireDlProgress({ name, received: 0, total: 0 });
+    const r = await CapacitorHttp.request({ url, method: 'GET', responseType: 'arraybuffer', connectTimeout: 20000, readTimeout: 180000 });
+    let b64 = r && r.data;
+    if (b64 == null) throw new Error('响应为空');
+    if (typeof b64 !== 'string') {
+      if (b64 instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(b64);
+        let bin = ''; const CH = 0x8000;
+        for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+        b64 = btoa(bin);
+      } else if (typeof b64 === 'object' && b64.base64) b64 = b64.base64;
+      else if (typeof b64 === 'object' && typeof b64.data === 'string') b64 = b64.data;
+      else throw new Error('无法识别的二进制响应: ' + Object.prototype.toString.call(b64));
+    }
+    const wr = await writeFileB64(DL_SUBDIR, name, b64);   // name 渲染层已带 .mp3 后缀
+    const size = Math.floor(b64.length * 3 / 4);
+    fireDlProgress({ name, received: size, total: size });
+    console.log('[adapter net:download] ok ' + wr.uri + ' (' + size + ' bytes)');
+    return { ok: true, path: wr.uri };
+  } catch (e) {
+    console.log('[adapter net:download] failed:', e && e.message);
+    return { ok: false, err: (e && e.message) || String(e) };
+  }
+}
+
+/* ------------------------------ 卡片保存 + 系统分享（M2：Filesystem + Share） ------------------------------ */
+async function cardSave(dataUrl, name) {
+  try {
+    const s = String(dataUrl || '');
+    const comma = s.indexOf(',');
+    if (!s.startsWith('data:') || comma < 0) throw new Error('dataUrl 无效');
+    const mime = s.slice(5, comma);            // 如 image/png
+    const b64 = s.slice(comma + 1);
+    const ext = (mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const base = safeFileName(String(name || 'card').replace(/\.(png|jpe?g|webp)$/i, ''), 'card');
+    let wr;
+    try {
+      wr = await CapFilesystem.writeFile({ path: CARD_SUBDIR + '/' + base + '.' + ext, data: b64, directory: 'DOCUMENTS', recursive: true });
+    } catch (e1) {
+      wr = await CapFilesystem.writeFile({ path: 'Cards/' + base + '.' + ext, data: b64, directory: 'DATA', recursive: true });
+    }
+    // 系统分享面板（微信/QQ 等）；用户取消不算失败
+    try { await CapShare.share({ title: 'MusicHub', files: [wr.uri], dialogTitle: '分享卡片' }); }
+    catch (e2) { console.log('[adapter cardSave] share skipped:', e2 && e2.message); }
+    console.log('[adapter cardSave] ok ' + wr.uri);
+    return { ok: true, path: wr.uri };
+  } catch (e) {
+    console.log('[adapter cardSave] failed:', e && e.message);
+    return { ok: false, err: (e && e.message) || String(e) };
+  }
+}
+
 /* ------------------------------ 桌面专属能力：安全 stub ------------------------------ */
 const noop = () => {};
 const onStub = () => noop; // 事件订阅桩：返回退订函数
@@ -346,7 +572,7 @@ window.desktop = {
   netPlaylistTracks,
   netSongDetails,
   netImage,
-  netImport: async () => ({ tracks: [], skipped: 0, playlistUrl: '' }), // M2：歌单文本解析移植
+  netImport,
 
   /* --- QQ 音乐网络（M1 已实现；登录同步 M3） --- */
   qqSearch,
@@ -374,14 +600,14 @@ window.desktop = {
   qqAuthLogout: async () => null,
   onQQAuthChanged: onStub,
 
-  /* --- 下载（M2：Filesystem 插件） --- */
-  pickDownloadDir: async () => null,
-  netDownload: (url, dir, name) => unsupported('下载'),
-  onDlProgress: onStub,
+  /* --- 下载（M2：CapacitorHttp 二进制 + Filesystem 写盘） --- */
+  pickDownloadDir,
+  netDownload,
+  onDlProgress,
   pickImage: async () => null,
 
-  /* --- 卡片分享（M2：Share 插件） --- */
-  cardSave: (dataUrl, name) => unsupported('卡片保存'),
+  /* --- 卡片保存 + 系统分享（M2：Filesystem + Share） --- */
+  cardSave,
 
   /* --- 托盘/迷你窗：桌面专属，no-op（渲染层按钮点击无副作用） --- */
   trayState: noop,

@@ -24,6 +24,16 @@ if (!/name="viewport"/i.test(html)) {
   html = html.replace('<head>', '<head>\n' + VIEWPORT);
 }
 
+// 1.5 移动端 CSS（M2）：复制 mobile.css → www/ 并注入 <link>（规则全部限定 html.mh-mobile）
+fs.mkdirSync(wwwDir, { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'mobile.css'), path.join(wwwDir, 'mobile.css'));
+if (!html.includes('mobile.css')) {
+  const CSS_LINK = '<link rel="stylesheet" href="mobile.css">';
+  html = /name="viewport"/i.test(html)
+    ? html.replace(/(<meta[^>]*name="viewport"[^>]*>)/i, '$1\n' + CSS_LINK)
+    : html.replace('<head>', '<head>\n' + CSS_LINK);
+}
+
 // 2. esbuild 打包适配层（IIFE → window.desktop 由 adapter 内部挂载）
 const esbuild = require('esbuild');
 fs.mkdirSync(wwwDir, { recursive: true });
