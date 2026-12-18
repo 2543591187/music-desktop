@@ -657,6 +657,7 @@ function libTrack(p, folder) {
 }
 /* ---- 本地库标签读取（2026-12-13）：music-metadata 读 ID3/FLAC 标签富化 artistName/album；按 path+mtime 缓存，watch 重扫不重复解析未变文件 ---- */
 const mm = require('music-metadata');
+const nodeID3 = require('node-id3');
 const tagCache = new Map();
 async function enrichTags(tracks) {
   for (const t of tracks) {
@@ -666,7 +667,7 @@ async function enrichTags(tracks) {
       if (!c || c.mtime !== st.mtimeMs) {
         const m = await mm.parseFile(t.path, { duration: false });
         const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
-        c = { mtime: st.mtimeMs, artist, album: m.common.album || '' };
+        c = { mtime: st.mtimeMs, artist, album: m.common.album || '', title: m.common.title || '' };
         tagCache.set(t.path, c);
       }
       if (c.artist) t.artistName = c.artist;
@@ -675,6 +676,57 @@ async function enrichTags(tracks) {
   }
   return tracks;
 }
+/* ---- ID3 标签写回（2026-12-18，阶段②）：读原始标签 / 补全空标签 ----
+   安全设计：只补 MP3 的空 title/album，绝不覆盖已有标签；写入前备份原文件到 userData/tag-backups。 */
+ipcMain.handle('lib:raw-tags', async (_e, paths) => {
+  const list = Array.isArray(paths) ? paths.slice(0, 2000) : [];
+  const out = {};
+  for (const pth of list) {
+    try {
+      const st = fs.statSync(pth);
+      let c = tagCache.get(pth);
+      if (!c || c.mtime !== st.mtimeMs) {
+        const m = await mm.parseFile(pth, { duration: false });
+        const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
+        c = { mtime: st.mtimeMs, artist, album: m.common.album || '', title: m.common.title || '' };
+        tagCache.set(pth, c);
+      }
+      out[pth] = { title: c.title || '', artist: c.artist || '', album: c.album || '' };
+    } catch { out[pth] = null; }
+  }
+  return out;
+});
+ipcMain.handle('lib:write-tags', async (_e, items) => {
+  const list = Array.isArray(items) ? items.slice(0, 500) : [];
+  const results = [];
+  const bakDir = path.join(app.getPath('userData'), 'tag-backups');
+  for (const it of list) {
+    const pth = it && it.path;
+    try {
+      if (!pth || !/\.mp3$/i.test(pth)) throw new Error('仅支持 MP3');
+      const tags = {};
+      if (it.title) tags.title = String(it.title).slice(0, 200);
+      if (it.album) tags.album = String(it.album).slice(0, 200);
+      if (!tags.title && !tags.album) throw new Error('没有可写内容');
+      fs.mkdirSync(bakDir, { recursive: true });
+      const bakName = require('crypto').createHash('md5').update(pth).digest('hex').slice(0, 8) + '_' + path.basename(pth);
+      const bakPath = path.join(bakDir, bakName);
+      if (!fs.existsSync(bakPath)) fs.copyFileSync(pth, bakPath);
+      let r = nodeID3.update(tags, pth);
+      if (r instanceof Error) {
+        // 无既有 ID3 标签时 update 会失败 → 回落 write 新建标签（备份已在手，可回滚）
+        const r2 = nodeID3.write(tags, pth);
+        if (r2 instanceof Error) throw r2;
+      }
+      tagCache.delete(pth);
+      results.push({ path: pth, ok: true });
+    } catch (err) {
+      results.push({ path: pth, ok: false, err: String((err && err.message) || err) });
+    }
+  }
+  return results;
+});
+
 /* ---- 本地库自动重扫（2026-10-25）：fs.watch（Windows 递归监听）+ 1.5s 防抖 → lib:changed 推送渲染端 ---- */
 let libWatcher = null, libWatchDir = null, libWatchTimer = null;
 function stopLibWatch() {

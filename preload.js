@@ -81,6 +81,9 @@ contextBridge.exposeInMainWorld('desktop', {
   disarmWake: () => ipcRenderer.send('wake:disarm'),
   onWake: (cb) => ipcRenderer.on('wake:fire', () => cb()),
   winShow: () => ipcRenderer.send('win:show'),
+  // 本地库标签写回（2026-12-18）
+  rawTags: (paths) => ipcRenderer.invoke('lib:raw-tags', paths),
+  writeTags: (items) => ipcRenderer.invoke('lib:write-tags', items),
   // 自动更新（#12，2026-11-21）
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.send('update:install'),
