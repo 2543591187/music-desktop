@@ -10,6 +10,10 @@
  *   EdgeToEdge 全面屏 safe-area（viewport-fit=cover 已由 sync 注入）
  * ========================================================================== */
 
+/* ===== 顶栏：桌面窗口控制条（logo+迷你/隐藏/最小化/最大化/关闭）在安卓上
+   与系统状态栏相撞且按钮挤压成竖排乱文 → 整体隐藏，安全区顶距由 main-head 承担 ===== */
+html.mh-mobile .titlebar { display: none; }
+
 /* ===== 抽屉侧边栏 ===== */
 html.mh-mobile .sidebar {
   position: fixed; top: 0; left: 0; bottom: 0; z-index: 210;
@@ -32,7 +36,7 @@ html.mh-mobile .mh-sb-mask {
 }
 html.mh-mobile .mh-sb-mask.show { opacity: 1; pointer-events: auto; }
 html.mh-mobile .mh-burger {
-  position: fixed; z-index: 220;
+  position: fixed; z-index: 70;   /* 低于全屏歌词(200)/弹窗(80)/抽屉(210)，避免浮层冲突 */
   top: calc(10px + env(safe-area-inset-top)); left: 10px;
   width: 42px; height: 42px; border-radius: 12px;
   background: var(--panel-2, rgba(255,255,255,.08));
