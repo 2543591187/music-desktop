@@ -512,7 +512,7 @@ async function cardSave(dataUrl, name) {
     const s = String(dataUrl || '');
     const comma = s.indexOf(',');
     if (!s.startsWith('data:') || comma < 0) throw new Error('dataUrl 无效');
-    const mime = s.slice(5, comma);            // 如 image/png
+    const mime = s.slice(5, comma).split(';')[0];  // 如 image/png（去掉 ;base64 参数，否则扩展名变 png;base64）
     const b64 = s.slice(comma + 1);
     const ext = (mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
     const base = safeFileName(String(name || 'card').replace(/\.(png|jpe?g|webp)$/i, ''), 'card');
