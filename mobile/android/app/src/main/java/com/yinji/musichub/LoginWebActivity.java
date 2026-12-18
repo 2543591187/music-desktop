@@ -108,11 +108,15 @@ public class LoginWebActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
-                String host = u.getHost() == null ? "" : u.getHost();
-                // 网易云域内 Stay in WebView；其余（第三方登录/广告等）丢系统浏览器
-                if (host.endsWith("music.163.com") || host.endsWith("music.126.net")) {
+                String scheme = u.getScheme() == null ? "" : u.getScheme();
+                // 所有 http/https 导航都留在 WebView：第三方登录（QQ/微信/微博）的授权链
+                // 必须回到本 WebView，回调才能把 MUSIC_U 写进我们的 CookieManager。
+                // （之前只放行 music.163.com，QQ 授权域被丢系统浏览器 → 回调回不来 → 卡死）
+                if (scheme.startsWith("http")) {
                     return false;
                 }
+                // 非 http scheme（mqq:// intent:// 等拉起外部 App）：尽力拉起；
+                // App 内授权回不来属预期，用户可返回用页内表单/手机号登录
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
                 return true;
             }
@@ -180,6 +184,8 @@ public class LoginWebActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        // 授权链多步跳转：返回键优先回退网页历史，退到底再取消关窗
+        if (web != null && web.canGoBack()) { web.goBack(); return; }
         finishWith(false, true, "");
     }
 
