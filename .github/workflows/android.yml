@@ -52,6 +52,11 @@ jobs:
           node scripts/sync-www.js
           npx cap sync android
 
+      - name: Register custom LoginWeb plugin
+        working-directory: mobile
+        run: |
+          node -e "const fs=require('fs');const p='android/app/src/main/assets/capacitor.plugins.json';const a=JSON.parse(fs.readFileSync(p,'utf8'));if(!a.some(x=>x.classpath==='com.yinji.musichub.LoginWebPlugin')){a.push({pkg:'app-loginweb',classpath:'com.yinji.musichub.LoginWebPlugin'});fs.writeFileSync(p,JSON.stringify(a,null,2));}console.log('registered:',a.map(x=>x.pkg).join(', '));"
+
       - name: Build debug APK
         working-directory: mobile/android
         run: |

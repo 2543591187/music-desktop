@@ -11,10 +11,13 @@
  * 存在性守卫，自动优雅降级（如"仅桌面版可用"提示）。
  * 里程碑：M1 网络核心 → M2 下载/卡片分享/歌单导入 → M3 SAF 本地库/扫码登录/闹钟。
  * ========================================================================== */
-import { CapacitorHttp } from '@capacitor/core';
+import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Filesystem as CapFilesystem } from '@capacitor/filesystem';
 import { Share as CapShare } from '@capacitor/share';
+
+// M3 登录窗插件（原生 LoginWebActivity：官方登录页 + cookie 捕获；经 capacitor.plugins.json 注册）
+const LoginWeb = registerPlugin('LoginWeb');
 
 /* ------------------------------ 手机壳：竖屏适配开关 + 抽屉导航（M2） ------------------------------ */
 // html.mh-mobile：mobile.css 全部规则限定此类（桌面版不加载 mobile.css，双重保险零影响）
@@ -61,13 +64,16 @@ function parseBody(d) {
   return d;
 }
 
-async function netJson(url) {
-  // 15s 超时（对齐 main.js AbortController）
-  const r = await CapacitorHttp.request({
-    url, method: 'GET',
-    headers: { 'User-Agent': NE_UA, 'Referer': 'https://music.163.com/' },
+async function netJson(url, opts) {
+  // 15s 超时（对齐 main.js AbortController）；opts={method,headers,body} 供登录态请求（M3）
+  const o = opts || {};
+  const req = {
+    url, method: o.method || 'GET',
+    headers: Object.assign({ 'User-Agent': NE_UA, 'Referer': 'https://music.163.com/' }, o.headers || {}),
     connectTimeout: 15000, readTimeout: 15000,
-  });
+  };
+  if (o.body !== undefined && o.body !== null) req.data = o.body;
+  const r = await CapacitorHttp.request(req);
   return parseBody(r.data);
 }
 
@@ -534,6 +540,112 @@ async function cardSave(dataUrl, name) {
 }
 
 /* ------------------------------ 桌面专属能力：安全 stub ------------------------------ */
+/* ------------------------------ 账号登录（M3 方案A：应用内登录窗） ------------------------------ */
+// 桌面版=扫码（需第二台设备）；同一台手机扫不了自己的屏 → 原生 LoginWebActivity
+// 打开网易云官方登录页（与桌面扫码抽屉同页 music.163.com/#/login），轮询全局
+// CookieManager，MUSIC_U 出现即登录成功，cookie 回传后与扫码登录完全等价。
+const NE_CK_KEY = 'mh_…okie';
+const NE_UID_KEY = '***';
+
+function neCookies() { try { return localStorage.getItem(NE_CK_KEY) || ''; } catch (e) { return ''; } }
+function neHasLogin() { const c = neCookies(); const i = c.indexOf('MUSIC_U='); return i >= 0 && c.length > i + 10; }
+function neSetCookies(s) { try { if (s) localStorage.setItem(NE_CK_KEY, s); else localStorage.removeItem(NE_CK_KEY); } catch (e) {} }
+
+// uid：account/get（POST+Cookie）→ data.account.id，缓存 localStorage（歌单接口要 uid）
+async function neUid(ck) {
+  let uid = '';
+  try { uid = localStorage.getItem(NE_UID_KEY) || ''; } catch (e) {}
+  if (uid) return uid;
+  try {
+    const acc = await netJson('https://music.163.com/api/nuser/account/get', {
+      method: 'POST', body: {}, headers: { Cookie: ck, 'Content-Type': 'application/json' },
+    });
+    const id = acc && acc.data && acc.data.account && acc.data.account.id;
+    if (id) { uid = String(id); try { localStorage.setItem(NE_UID_KEY, uid); } catch (e) {} }
+  } catch (e) {}
+  return uid;
+}
+
+// playlist/detail 曲目 → 应用内 track 形状（ar/al/dt 字段与搜索结果的 artists/album 不同）
+function nePlTrack(it, coverMap) {
+  return {
+    onlineId: String(it.id),
+    trackName: it.name || '',
+    artistName: (it.ar || []).map(a => a.name).join('/'),
+    artistIds: (it.ar || []).map(a => String(a.id || '')).filter(Boolean),
+    collectionName: (it.al && it.al.name) || '',
+    duration: it.dt || 0,
+    cover: coverMap ? (coverMap[it.id] || '') : ((it.al && it.al.picUrl) || ''),
+  };
+}
+
+// 渲染层 S 在 IIFE 闭包里够不着 → 登录态变化走 onAuthChanged 回调（渲染层收到后
+// 自动切歌单页 + doSyncPlaylists，与桌面扫码成功后的行为一致）
+let authChangedCb = null;
+function onAuthChanged(cb) { authChangedCb = cb || null; return () => { authChangedCb = null; }; }
+function emitAuthChanged(loggedIn) {
+  if (authChangedCb) { try { authChangedCb({ loggedIn: !!loggedIn, name: '' }); } catch (e) {} }
+}
+
+async function authOpen() {
+  let btn = null, origText = '';
+  try { btn = document.querySelector('#authLoginBtn'); if (btn) { origText = btn.textContent; btn.textContent = '…登录窗已打开'; btn.disabled = true; } } catch (e) {}
+  const restore = () => { try { if (btn) { btn.textContent = origText; btn.disabled = false; } } catch (e) {} };
+  try {
+    const r = await LoginWeb.webLogin({ url: 'https://music.163.com/#/login' });
+    if (r && r.ok && r.cookies && r.cookies.indexOf('MUSIC_U=') >= 0) {
+      neSetCookies(r.cookies);
+      try { localStorage.removeItem(NE_UID_KEY); } catch (e) {}
+      neUid(r.cookies); // 预取 uid（尽力而为，不阻塞登录完成）
+      emitAuthChanged(true); // 渲染层 render() 会重建按钮，无需手动恢复文案
+      return { ok: true, loggedIn: true };
+    }
+    restore();
+    return { ok: false, cancelled: !!(r && r.cancelled) };
+  } catch (e) {
+    restore();
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+async function authStatus() { return { loggedIn: neHasLogin(), name: '' }; }
+
+async function authLogout() {
+  neSetCookies('');
+  try { localStorage.removeItem(NE_UID_KEY); } catch (e) {}
+  try { await LoginWeb.clearCookies(); } catch (e) {}
+  emitAuthChanged(false);
+  return { ok: true };
+}
+
+async function authSync() {
+  const ck = neCookies();
+  if (!neHasLogin()) return { playlists: [], loggedIn: false };
+  try {
+    const uid = await neUid(ck);
+    if (!uid) return { playlists: [], loggedIn: true };
+    const r = await netJson('https://music.163.com/api/user/playlist?uid=' + encodeURIComponent(uid) + '&limit=200&offset=0', { headers: { Cookie: ck } });
+    const arr = (r && r.playlist) || [];
+    const playlists = arr.filter(p => p && p.id).map(p => ({ id: String(p.id), name: p.name || '歌单', count: p.trackCount || 0, cover: p.coverImgUrl || '' }));
+    return { playlists, loggedIn: true };
+  } catch (e) { return { playlists: [], loggedIn: true }; }
+}
+
+async function authPlaylistTracks(plId) {
+  const ck = neCookies();
+  const id = plId && (plId.id || plId);
+  if (!id) return { tracks: [], name: '' };
+  try {
+    const r = await netJson('https://music.163.com/api/playlist/detail?id=' + encodeURIComponent(id), { headers: ck ? { Cookie: ck } : {} });
+    const pl = r && r.playlist;
+    const arr = (pl && pl.tracks) || [];
+    const ids = arr.map(t => t && t.id).filter(Boolean);
+    const cmap = await batchCover(ids);
+    const tracks = arr.filter(t => t && t.id).map(t => nePlTrack(t, cmap));
+    return { tracks, name: (pl && pl.name) || '' };
+  } catch (e) { return { tracks: [], name: '' }; }
+}
+
 const noop = () => {};
 const onStub = () => noop; // 事件订阅桩：返回退订函数
 function unsupported(msg) { return Promise.resolve({ ok: false, err: msg + '（安卓版暂不支持）' }); }
@@ -581,14 +693,14 @@ window.desktop = {
   qqSync: emptyLists,
   qqPlaylistTracks: async () => ({ tracks: [] }),
 
-  /* --- 账号登录（M3：网易云扫码可移植；QQ 扫码 WebView 受限） --- */
-  authOpen: noop,
-  authStatus: async () => ({ loggedIn: false }),
-  authLogout: async () => null,
-  authSync: emptyLists,
-  authPlaylistTracks: async () => ({ tracks: [] }),
+  /* --- 账号登录（M3 方案A：应用内登录窗抓 cookie，等价桌面扫码） --- */
+  authOpen,
+  authStatus,
+  authLogout,
+  authSync,
+  authPlaylistTracks,
   authCancelLogin: noop,
-  onAuthChanged: onStub,
+  onAuthChanged,
   onQrImage: onStub,
   onQrError: onStub,
   onQrRestore: onStub,

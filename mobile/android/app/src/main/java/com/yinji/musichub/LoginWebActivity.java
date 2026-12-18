@@ -1,0 +1,176 @@
+package com.yinji.musichub;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import org.json.JSONObject;
+
+/**
+ * 应用内登录窗（M3 登录方案 A）：WebView 打开网易云官方登录页
+ * （桌面 UA + 宽视口适配，与桌面版扫码抽屉加载的是同一页面 music.163.com/#/login），
+ * 每秒轮询全局 CookieManager，MUSIC_U 出现即判定登录成功，
+ * 把 music.163.com 域全部 cookie 回传适配层（与桌面扫码登录拿到的等价）。
+ *
+ * 登录成功判定不依赖页面跳转（SPA  hash 路由），只看 cookie；
+ * 用户中途返回键/点「取消」→ resolve {ok:false, cancelled:true}。
+ */
+public class LoginWebActivity extends Activity {
+
+    public interface OnResult { void onResult(JSONObject result); }
+
+    private static final String COOKIE_URL = "https://music.163.com/";
+    private static final String COOKIE_KEY = "***";
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static OnResult pending;
+
+    private WebView web;
+    private ProgressBar progress;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean done = false;
+    private boolean resolved = false;
+
+    public static void launch(Activity a, String url, OnResult cb) {
+        pending = cb;
+        Intent i = new Intent(a, LoginWebActivity.class);
+        i.putExtra("url", url);
+        a.startActivity(i);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        final String url = getIntent().getStringExtra("url");
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#101014"));
+
+        // 顶栏：标题 + 取消
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        bar.setPadding(pad, pad, pad / 2, pad / 2);
+        TextView title = new TextView(this);
+        title.setText("登录网易云音乐");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(17);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("✕ 取消");
+        close.setTextColor(0xFFAAAAAA);
+        close.setTextSize(14);
+        close.setBackgroundColor(Color.TRANSPARENT);
+        close.setOnClickListener(v -> finishWith(false, true, ""));
+        bar.addView(close);
+        root.addView(bar);
+
+        progress = new ProgressBar(this);
+        progress.setIndeterminate(true);
+        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setUserAgentString(DESKTOP_UA);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                String host = u.getHost() == null ? "" : u.getHost();
+                // 网易云域内 Stay in WebView；其余（第三方登录/广告等）丢系统浏览器
+                if (host.endsWith("music.163.com") || host.endsWith("music.126.net")) {
+                    return false;
+                }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (progress != null) {
+                    progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+                }
+            }
+        });
+        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(root);
+
+        web.loadUrl(url != null ? url : "https://music.163.com/#/login");
+        handler.postDelayed(poll, 1500);
+    }
+
+    // cookie 轮询：MUSIC_U 出现（且值非空）→ 稍等其余 cookie 落盘 → 成功回传
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (done || web == null) return;
+            String ck = CookieManager.getInstance().getCookie(COOKIE_URL, COOKIE_KEY);
+            if (ck != null && ck.startsWith("MUSIC_U=") && ck.length() > "MUSIC_U=".length() + 8) {
+                done = true;
+                handler.postDelayed(() -> {
+                    String all = CookieManager.getInstance().getCookie(COOKIE_URL);
+                    finishWith(true, false, all == null ? "" : all);
+                }, 900);
+                return;
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void finishWith(boolean ok, boolean cancelled, String cookies) {
+        if (resolved) return;
+        resolved = true;
+        done = true;
+        handler.removeCallbacksAndMessages(null);
+        JSONObject result = new JSONObject();
+        try {
+            result.put("ok", ok);
+            result.put("cancelled", cancelled);
+            result.put("cookies", cookies);
+        } catch (Exception ignored) {}
+        OnResult cb = pending;
+        pending = null;
+        if (cb != null) cb.onResult(result);
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        finishWith(false, true, "");
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (!resolved) finishWith(false, true, "");
+        if (web != null) { web.destroy(); }
+        super.onDestroy();
+    }
+}
