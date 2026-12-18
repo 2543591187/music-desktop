@@ -1,0 +1,13 @@
+{
+  "appId": "com.yinji.musichub",
+  "appName": "音集 MusicHub",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "musichub-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "音集 MusicHub Android 版（Capacitor 壳 + window.desktop 适配层，复用桌面版 index.html UI）",
+  "scripts": {
+    "sync": "node scripts/sync-www.js && cap sync android",
+    "apk": "cd android && gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "esbuild": "^0.28.2"
+  }
+}

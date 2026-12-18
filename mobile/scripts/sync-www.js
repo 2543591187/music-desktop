@@ -1,0 +1,49 @@
+/* sync-www.js — 把桌面版 index.html 同步为安卓 WebView 资产并打包适配层
+ * 1. 复制 ../index.html → www/index.html（桌面版 UI 单一来源，安卓侧零改动复用）
+ * 2. 注入移动端 viewport meta
+ * 3. esbuild 打包 scripts/adapter.js（window.desktop 适配层）→ www/adapter.bundle.js
+ * 4. 在应用内联 <script> 之前注入 <script src="adapter.bundle.js">
+ * 用法：node scripts/sync-www.js（CI 与本地通用；需先 npm install）
+ */
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');          // mobile/
+const desktopRoot = path.join(root, '..');        // music-desktop/
+const wwwDir = path.join(root, 'www');
+
+let html = fs.readFileSync(path.join(desktopRoot, 'index.html'), 'utf8');
+
+// CSP 检查：桌面版若有 CSP meta 需确认不拦截同源脚本（仅提示，不自动改）
+const csp = html.match(/<meta[^>]*Content-Security-Policy[^>]*>/i);
+if (csp) console.log('WARN: index.html 含 CSP meta，注入脚本若被拦需调整：', csp[0].slice(0, 120));
+
+// 1. viewport meta（桌面版无，移动端必须）
+const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">';
+if (!/name="viewport"/i.test(html)) {
+  html = html.replace('<head>', '<head>\n' + VIEWPORT);
+}
+
+// 2. esbuild 打包适配层（IIFE → window.desktop 由 adapter 内部挂载）
+const esbuild = require('esbuild');
+fs.mkdirSync(wwwDir, { recursive: true });
+esbuild.buildSync({
+  entryPoints: [path.join(__dirname, 'adapter.js')],
+  bundle: true,
+  format: 'iife',
+  outfile: path.join(wwwDir, 'adapter.bundle.js'),
+  minify: true,
+  target: ['chrome100'],
+  logLevel: 'info',
+});
+
+// 3. 注入 adapter（index.html 只有一个内联 <script>，替换第一处即命中）
+const marker = '<script>';
+if (!html.includes('adapter.bundle.js')) {
+  const idx = html.indexOf(marker);
+  if (idx < 0) throw new Error('未找到 <script> 注入点');
+  html = html.slice(0, idx) + '<script src="adapter.bundle.js"></script>\n' + html.slice(idx);
+}
+
+fs.writeFileSync(path.join(wwwDir, 'index.html'), html);
+console.log('SYNC OK: www/index.html', html.length, 'chars; www/adapter.bundle.js', fs.statSync(path.join(wwwDir, 'adapter.bundle.js')).size, 'bytes');
