@@ -52,6 +52,15 @@ document.addEventListener('DOMContentLoaded', () => {
         CapApp.exitApp();
       });
     } catch (e) { /* ignore */ }
+    // A6：检查更新入口（侧栏底部；nav-item 类复用抽屉点击自动收起委托）
+    try {
+      const upd = document.createElement('div');
+      upd.className = 'nav-item mh-upd';
+      upd.style.cssText = 'margin-top:auto;padding:12px 16px;font-size:13px;opacity:.75;cursor:pointer;';
+      upd.textContent = '🔄 检查更新';
+      upd.addEventListener('click', () => { close(); checkUpdate(false); });
+      sidebar.appendChild(upd);
+    } catch (e) { /* ignore */ }
   } catch (e) { console.log('[adapter] drawer wiring failed:', e && e.message); }
 });
 
@@ -264,6 +273,92 @@ async function netLyric(id) {
       return (j && j.data && (j.data.lrc || j.data.tlyric)) || (j && j.lrc) || null;
     } catch (e2) { console.log('[adapter lyric] vkeys fallback failed:', e2 && e2.message); return null; }
   }
+}
+
+/* ------------------------------ 更新检查（A6 2026-12-19） ------------------------------ */
+// 注入式轻量对话框：适配层自己的 UI 不走渲染层 IIFE 里的 toast（拿不到），z-index 400 盖过一切应用浮层
+function mhDialog(opts) {
+  return new Promise((resolve) => {
+    try {
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;';
+      const box = document.createElement('div');
+      box.style.cssText = 'background:var(--card,#1e1e24);color:var(--foreground,#eee);border-radius:14px;padding:20px 18px 14px;max-width:82vw;width:320px;box-shadow:0 8px 32px rgba(0,0,0,.5);font-size:14px;';
+      const t = document.createElement('div');
+      t.textContent = opts.title || '';
+      t.style.cssText = 'font-weight:700;font-size:16px;margin-bottom:10px;';
+      const body = document.createElement('div');
+      body.innerHTML = opts.html || '';
+      body.style.cssText = 'line-height:1.6;margin-bottom:16px;word-break:break-all;';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;';
+      (opts.buttons || [{ text: '好', value: null, primary: true }]).forEach((b) => {
+        const btn = document.createElement('button');
+        btn.textContent = b.text;
+        btn.style.cssText = 'padding:8px 16px;border-radius:9px;border:1px solid var(--border,#444);background:' + (b.primary ? 'var(--accent,#e9435f)' : 'transparent') + ';color:' + (b.primary ? '#fff' : 'inherit') + ';font-size:14px;cursor:pointer;';
+        btn.onclick = () => { try { document.body.removeChild(ov); } catch (e) { /* ignore */ } resolve(b.value !== undefined ? b.value : null); };
+        row.appendChild(btn);
+      });
+      box.appendChild(t); box.appendChild(body); box.appendChild(row);
+      ov.appendChild(box);
+      document.body.appendChild(ov);
+    } catch (e) { console.log('[adapter] mhDialog failed:', e && e.message); resolve(null); }
+  });
+}
+
+const UPDATE_REPO = '2543591187/music-android';
+function verNum(v) { return String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0); }
+function verNewer(a, b) {
+  const x = verNum(a), y = verNum(b);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function fetchLatestRelease() {
+  // api.github.com 直连优先（实测本机 0.9s 通），失败走 gh-proxy 镜像 API
+  const paths = [
+    'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest',
+    'https://gh-proxy.com/https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest',
+  ];
+  let lastErr = null;
+  for (const u of paths) {
+    try {
+      const r = await CapacitorHttp.request({ url: u, method: 'GET', headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MusicHub-Android' }, connectTimeout: 12000, readTimeout: 12000 });
+      if (r.status >= 200 && r.status < 300) return parseBody(r.data);
+      lastErr = new Error('HTTP ' + r.status);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+async function checkUpdate(silent) {
+  let cur = '0.0.0';
+  try { cur = (await CapApp.getInfo()).version || '0.0.0'; } catch (e) { /* ignore */ }
+  let rel = null;
+  try { rel = await fetchLatestRelease(); }
+  catch (e) {
+    if (!silent) await mhDialog({ title: '检查失败', html: String((e && e.message) || e), buttons: [{ text: '关闭', value: null }] });
+    return { error: String((e && e.message) || e) };
+  }
+  const tag = rel && rel.tag_name ? String(rel.tag_name) : '';
+  if (!tag) {
+    if (!silent) await mhDialog({ title: '检查失败', html: '发布数据异常', buttons: [{ text: '关闭', value: null }] });
+    return { error: 'bad release data' };
+  }
+  if (!verNewer(tag, cur)) {
+    if (!silent) await mhDialog({ title: '已是最新版本', html: '当前版本 <b>v' + cur + '</b>，暂无更新。', buttons: [{ text: '好', value: null, primary: true }] });
+    return { current: cur, latest: tag, update: false };
+  }
+  const apk = ((rel.assets || [])[0] || {}).browser_download_url || '';
+  const go = await mhDialog({
+    title: '发现新版本 ' + tag,
+    html: '当前 v' + cur + ' → 最新 <b>' + tag + '</b><br>将打开浏览器下载 APK，下载后安装即覆盖升级（数据保留）。',
+    buttons: [{ text: '取消', value: false }, { text: '立即下载', value: true, primary: true }],
+  });
+  if (go && apk) {
+    // release 文件直连不通（用户网络实测），下载走 gh-proxy 镜像直链
+    const mUrl = 'https://gh-proxy.com/' + apk;
+    LoginWeb.openUrl({ url: mUrl }).catch(() => { LoginWeb.openUrl({ url: apk }).catch(() => { /* ignore */ }); });
+  }
+  return { current: cur, latest: tag, update: true };
 }
 
 // 翻译歌词：tlyric 字段（main.js 1167-1177）

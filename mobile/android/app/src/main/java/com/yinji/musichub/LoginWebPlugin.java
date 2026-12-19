@@ -41,4 +41,23 @@ public class LoginWebPlugin extends Plugin {
         cm.flush();
         call.resolve();
     }
+
+    // A6 2026-12-19：外部浏览器打开 URL（更新检查的 APK 下载等），仅放行 http/https
+    @PluginMethod
+    public void openUrl(final PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            call.reject("only http(s) urls allowed");
+            return;
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("openUrl failed: " + e.getMessage());
+        }
+    }
 }
