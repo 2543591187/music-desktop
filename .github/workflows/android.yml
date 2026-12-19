@@ -1,7 +1,7 @@
 name: Android APK
 
 # 安卓 APK 自动构建：mobile/ 或桌面版 index.html 变更时触发，也可手动 dispatch。
-# 产物：workflow artifact + android-latest Release（公开下载，手机/企业微信直装）。
+# 产物：workflow artifact（测试通道）。安卓正式版发布到 music-android 仓库（2026-12-19 用户拍板），本仓库不再发安卓 Release。
 
 on:
   workflow_dispatch:
@@ -68,16 +68,3 @@ jobs:
         with:
           name: MusicHub-Android-debug
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publish to android-latest release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete android-latest --cleanup-tag -y 2>/dev/null || true
-          gh release create android-latest \
-            mobile/android/app/build/outputs/apk/debug/app-debug.apk \
-            --target main \
-            --title "音集 MusicHub Android Debug 构建" \
-            --notes "自动构建的安卓调试版 APK（debug 签名，可直接安装）。
-          下载 app-debug.apk 传到手机安装即可；与桌面版共用 index.html UI，功能随主仓库更新。
-          构建来源：${GITHUB_SHA:0:7} · $(date -u +%F' '%T) UTC"
