@@ -881,6 +881,25 @@ async function netJson(url) {
     return r.json();
   } finally { clearTimeout(timer); }
 }
+
+// qijieya 瞬时故障退避重试（A3 2026-12-19）：与 adapter.js netJsonRetry 同语义（状态码检查 + 3 次、间隔 1.2s）
+async function netJsonRetry(url, attempts = 3, delayMs = 1200) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' }, signal: ctrl.signal });
+        if (r.ok) return await r.json();
+        lastErr = new Error('HTTP ' + r.status);
+      } finally { clearTimeout(timer); }
+    } catch (e) { lastErr = e; }
+    if (i < attempts - 1) await new Promise((res) => setTimeout(res, delayMs));
+  }
+  throw lastErr;
+}
+
 // 并发限流并行 map：结果保持入参顺序（2026-11-28）
 async function parallelMap(items, limit, fn) {
   const out = new Array(items.length);
@@ -1127,7 +1146,7 @@ ipcMain.handle('net:song-details', async (_e, ids) => {
 // 整曲地址：meting 拿 302 的最终 CDN mp3 地址
 ipcMain.handle('net:playurl', async (_e, id) => {
   try {
-    const j = await netJson(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
+    const j = await netJsonRetry(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
     const proxyUrl = Array.isArray(j) && j[0] && j[0].url;
     if (!proxyUrl) return null;
     const r = await fetch(proxyUrl, { method: 'HEAD', redirect: 'manual' });

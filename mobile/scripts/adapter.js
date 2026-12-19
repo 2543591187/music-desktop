@@ -77,6 +77,24 @@ async function netJson(url, opts) {
   return parseBody(r.data);
 }
 
+// qijieya 瞬时故障退避重试（A3 2026-12-19）：502/超时多为临时（实测次日自愈），状态码检查 + 3 次、间隔 1.2s
+async function netJsonRetry(url, attempts = 3, delayMs = 1200) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const r = await CapacitorHttp.request({
+        url, method: 'GET',
+        headers: { 'User-Agent': NE_UA, 'Referer': 'https://music.163.com/' },
+        connectTimeout: 15000, readTimeout: 15000,
+      });
+      if (r.status >= 200 && r.status < 300) return parseBody(r.data);
+      lastErr = new Error('HTTP ' + r.status);
+    } catch (e) { lastErr = e; }
+    if (i < attempts - 1) await new Promise((res) => setTimeout(res, delayMs));
+  }
+  throw lastErr;
+}
+
 async function qqJson(url) {
   const r = await CapacitorHttp.request({
     url, method: 'GET',
@@ -204,7 +222,7 @@ async function netSongDetails(ids) {
 // 整曲地址：meting 302 → 最终 CDN mp3（main.js 1128-1146；HEAD 用 disableRedirects 等价 redirect:manual）
 async function netPlayUrl(id) {
   try {
-    const j = await netJson(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
+    const j = await netJsonRetry(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
     const proxyUrl = Array.isArray(j) && j[0] && j[0].url;
     if (!proxyUrl) return null;
     try {
