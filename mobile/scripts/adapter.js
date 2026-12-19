@@ -18,6 +18,7 @@ import { Share as CapShare } from '@capacitor/share';
 
 // M3 登录窗插件（原生 LoginWebActivity：官方登录页 + cookie 捕获；经 capacitor.plugins.json 注册）
 const LoginWeb = registerPlugin('LoginWeb');
+const LocalLib = registerPlugin('LocalLib');   // A4 本地库 SAF 导入
 
 /* ------------------------------ 手机壳：竖屏适配开关 + 抽屉导航（M2） ------------------------------ */
 // html.mh-mobile：mobile.css 全部规则限定此类（桌面版不加载 mobile.css，双重保险零影响）
@@ -697,6 +698,106 @@ async function netImport(text) {
   return { tracks, skipped: Math.max(0, totalReq - tracks.length), playlistUrl };
 }
 
+/* ------------------------------ 本地库（A4 2026-12-19：SAF 导入 → DATA/Music + blob 播放） ------------------------------ */
+// 真机探针结论（2026-12-19 小米12/HyperOS，CDP 实测）：
+//   file:// 媒体被系统 "URL safety check" 拦截（ERR code=4）、localhost http 被明文/混合内容策略拦截，
+//   blob: 与 data: 放行（readFile→Blob→objectURL 实测 dur=6.0s OK）→ 本地播放走 blob 通路。
+//   文件由原生 SafPickActivity 拷入 getFilesDir()/Music/（= Filesystem DATA 目录，readFile 可读，已实证）。
+const LOCAL_LIB_KEY = '***';
+const MUSIC_SUBDIR = 'Music';
+const LIB_DIR_LABEL = '应用内置音乐库';
+const MIME_BY_EXT = { mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/opus', wma: 'audio/x-ms-wma' };
+
+function loadLocalFiles() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LOCAL_LIB_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function saveLocalFiles(files) {
+  try { localStorage.setItem(LOCAL_LIB_KEY, JSON.stringify(files)); } catch (e) { /* ignore */ }
+}
+
+// 桌面 libTrack 形状（main.js 654-657 + enrichTags 662-678）：{path, trackName(文件名去扩展), folder} + artistName/album
+function localTracksFromFiles(files) {
+  return (files || []).map((f) => ({
+    path: MUSIC_SUBDIR + '/' + f.name,
+    trackName: String(f.name || '').replace(/\.[^.]+$/, ''),
+    folder: LIB_DIR_LABEL,
+    artistName: f.artist || '',
+    album: f.album || '',
+    duration: f.duration || 0,
+  }));
+}
+
+let libChangedCb = null;
+function onLibChanged(cb) { libChangedCb = cb || null; return () => { libChangedCb = null; }; }
+
+// pickLibrary = 安卓侧「选择音乐文件夹」按钮语义：系统文件选择器（audio/* 多选）→ 拷贝入库 → 与既有记录合并
+async function pickLibrary() {
+  try {
+    const res = await LocalLib.pick();
+    if (!res || !res.ok) return null;   // 用户取消 → 渲染层 if (!res) return
+    let newFiles = res.files;
+    if (typeof newFiles === 'string') { try { newFiles = JSON.parse(newFiles); } catch (e) { newFiles = []; } }
+    const byName = new Map(loadLocalFiles().map((f) => [f.name, f]));
+    for (const f of (newFiles || [])) if (f && f.name) byName.set(f.name, f);
+    const files = Array.from(byName.values());
+    saveLocalFiles(files);
+    return { dir: res.dir || LIB_DIR_LABEL, tracks: localTracksFromFiles(files) };
+  } catch (e) { console.log('[adapter pickLibrary] failed:', e && e.message); return null; }
+}
+
+// rescanFolder：安卓无 fs.watch——从持久化记录重建列表（渲染层库刷新入口）
+async function rescanFolder(dir) {
+  const files = loadLocalFiles();
+  if (!files.length) return null;
+  const tracks = localTracksFromFiles(files);
+  const d = dir || LIB_DIR_LABEL;
+  if (libChangedCb) { try { libChangedCb({ dir: d, tracks }); } catch (e) { /* ignore */ } }
+  return { dir: d, tracks };
+}
+
+// localPlayUrl：按需 readFile→Blob→objectURL（渲染层播放点 await 调用；桌面无此方法 → 照走 file://）
+// 缓存 3 首（blob 全在内存，seek 正常）；超出吊销最旧。
+const _localBlobCache = new Map();
+async function localPlayUrl(t) {
+  try {
+    const key = String((t && t.path) || '');
+    if (!key) return null;
+    if (_localBlobCache.has(key)) return _localBlobCache.get(key);
+    const name = key.indexOf('/') >= 0 ? key.slice(key.indexOf('/') + 1) : key;
+    const fr = await CapFilesystem.readFile({ path: MUSIC_SUBDIR + '/' + name, directory: 'DATA' });
+    const b64 = fr && fr.data;
+    if (typeof b64 !== 'string' || !b64.length) return null;
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const url = URL.createObjectURL(new Blob([u8], { type: MIME_BY_EXT[ext] || 'audio/mpeg' }));
+    _localBlobCache.set(key, url);
+    if (_localBlobCache.size > 3) {
+      const oldest = _localBlobCache.keys().next().value;
+      const old = _localBlobCache.get(oldest);
+      _localBlobCache.delete(oldest);
+      try { URL.revokeObjectURL(old); } catch (e) { /* ignore */ }
+    }
+    return url;
+  } catch (e) { console.log('[adapter localPlayUrl] failed:', e && e.message); return null; }
+}
+
+// readLrc：曲目同名 sidecar .lrc（Music/x.mp3 → Music/x.lrc；无则 null）
+async function readLrc(p) {
+  try {
+    const s = String(p || '');
+    if (!s) return null;
+    const name = s.slice(s.lastIndexOf('/') + 1);
+    const lrcName = name.replace(/\.[^.]+$/, '') + '.lrc';
+    const fr = await CapFilesystem.readFile({ path: MUSIC_SUBDIR + '/' + lrcName, directory: 'DATA', encoding: 'utf8' });
+    return (fr && fr.data) || null;
+  } catch (e) { return null; }
+}
+
 /* ------------------------------ 下载（M2：CapacitorHttp 二进制 → Filesystem 写盘） ------------------------------ */
 const DL_SUBDIR = 'MusicHub/Downloads';
 const CARD_SUBDIR = 'MusicHub/Cards';
@@ -902,11 +1003,12 @@ window.desktop = {
   winShow: noop,
 
   /* --- 本地库（M3：SAF 存储访问框架 + JS ID3 解析） --- */
-  pickLibrary: async () => null,       // 渲染层 if (!res) return → 安全
-  rescanFolder: async () => null,
-  importLibFiles: async () => null,
-  onLibChanged: onStub,
-  readLrc: async () => null,
+  pickLibrary,                          // A4：SAF 导入（渲染层 if (!res) return → 取消安全）
+  rescanFolder,
+  importLibFiles: async () => null,     // 拖拽导入为桌面专属（安卓无 drag/drop）
+  onLibChanged,
+  readLrc,
+  localPlayUrl,                         // A4 新增：本地曲目 blob 播放地址（渲染层播放点守卫调用）
   rawTags: async () => ({}),
   writeTags: async () => [],
 

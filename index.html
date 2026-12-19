@@ -3437,7 +3437,7 @@
     } else {
       loadLyric(t);   // 本地文件歌词
       // Windows 反斜杠必须转 /，否则 file:// URL 带 %5C 导致加载失败（error 4，2026-10-25 E2E 发现）
-      audio.src = t.previewUrl || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
+      audio.src = t.previewUrl || (window.desktop.localPlayUrl ? await window.desktop.localPlayUrl(t) : null) || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
       startAudio(t);
     }
   }
@@ -3620,7 +3620,7 @@
         loadLyric(t, t._fallbackId || null, t._fallbackSrc || null);
       } else {
         loadLyric(t);
-        url = t.previewUrl || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
+        url = t.previewUrl || (window.desktop.localPlayUrl ? await window.desktop.localPlayUrl(t) : null) || 'file://' + encodeURI(t.path.replace(/\\/g, '/'));
       }
       // 音图已建时在线源转 blob 入图（与 eqRouteFor 同逻辑，但作用于备用元素）
       let fu = url;
