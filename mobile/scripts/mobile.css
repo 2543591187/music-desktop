@@ -101,15 +101,18 @@ html.mh-mobile .qr-img-wrap { width: min(260px, 72vw); height: min(260px, 72vw);
 
 /* ===== 列表行移动布局（2026-12-19 修复：桌面 7 列网格在窄屏把标题列挤到 ~0-15px，
    歌名几乎不可见——用户真机反馈）=====
-   两行紧凑布局：封面 + 歌名/时长 上行，艺人/操作按钮 下行。
+   紧凑布局：封面 + 歌名/时长 上行，艺人/操作按钮 下行，专辑小字第 3 行（act 跨 2-3 行）。
    .idx 保留窄列不隐藏：队列批量选择模式会把它替换成勾选框（index.html ~3011），
-   font-size:0 只藏序号数字、勾选框照常显示。专辑列移动端隐藏（空间换可读性）。 */
+   font-size:0 只藏序号数字、勾选框照常显示。
+   专辑行不能隐藏（二轮排查实锤）：.t-album 里的 .album-link 是 openAlbum 唯一入口
+   （index.html:2979），隐藏它 = 移动端专辑页不可达 + 本地「重复」徽章丢失 → 恢复第 3 行。 */
 html.mh-mobile .list-head { display: none; }
 html.mh-mobile .row {
   grid-template-columns: 16px 40px 1fr auto;
   grid-template-areas:
-    "sel  cover name  dur"
-    "sel  cover artist act";
+    "sel  cover name   dur"
+    "sel  cover artist act"
+    "sel  cover album  act";
   gap: 2px 10px;
   padding: 8px 10px;
   align-items: center;
@@ -119,7 +122,12 @@ html.mh-mobile .row .play-ic { display: none; }
 html.mh-mobile .row .cover { grid-area: cover; width: 40px !important; height: 40px !important; }
 html.mh-mobile .row .t-name { grid-area: name; }
 html.mh-mobile .row .t-artist { grid-area: artist; }
-html.mh-mobile .row .t-album { display: none; }
+html.mh-mobile .row .t-album {
+  grid-area: album;
+  font-size: 11px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0;
+}
 html.mh-mobile .row .t-dur { grid-area: dur; }
 html.mh-mobile .row .act { grid-area: act; }
 /* 评分星在窄屏占 ~100px 挤掉歌名列（真机实测 name 仅 64px）；移动端隐藏保歌名可读 */
