@@ -122,3 +122,5 @@ html.mh-mobile .row .t-artist { grid-area: artist; }
 html.mh-mobile .row .t-album { display: none; }
 html.mh-mobile .row .t-dur { grid-area: dur; }
 html.mh-mobile .row .act { grid-area: act; }
+/* 评分星在窄屏占 ~100px 挤掉歌名列（真机实测 name 仅 64px）；移动端隐藏保歌名可读 */
+html.mh-mobile .row .rate { display: none; }
