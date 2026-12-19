@@ -2766,6 +2766,44 @@
           renderWakeStatus();
         };
         renderWakeStatus();
+        // === 登录态直传（B2，2026-12-19）：桌面导出 JSON（QQ+网易云 cookie）→ 手机 SAF 导入，免重复登录 ===
+        if (window.desktop.exportLoginState || window.desktop.importLoginState) {
+          const lsCard = document.createElement('div');
+          lsCard.id = 'loginStateCard';
+          lsCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:18px;text-align:center;margin-top:20px;';
+          if (window.desktop.exportLoginState) {
+            lsCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">📤 导出登录态</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">把电脑上的 QQ 音乐 / 网易云登录态导出为 JSON 文件，传到手机后在手机版「导入登录态」使用，免去重复登录。</p>';
+            const lsBtn = document.createElement('button');
+            lsBtn.className = 'more-btn'; lsBtn.textContent = '导出…';
+            lsBtn.onclick = async () => {
+              try {
+                const st = await window.desktop.exportLoginState();
+                if (!st || (!st.qq && !st.ne)) { toast('电脑上还没有登录任何账号', 'err'); return; }
+                const wr = await window.desktop.saveLoginStateFile(JSON.stringify(st));
+                if (wr && wr.ok) toast('✅ 登录态已导出');
+                else if (!wr || !wr.cancelled) toast('导出失败：' + ((wr && wr.err) || '未知错误'), 'err');
+              } catch (e) { toast('导出失败：' + (e && e.message || e), 'err'); }
+            };
+            lsCard.appendChild(lsBtn);
+          } else {
+            lsCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">📥 导入登录态</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">选择电脑上「导出登录态」生成的 JSON 文件，把登录态搬到手机上（QQ 音乐 / 网易云）。</p>';
+            const lsBtn = document.createElement('button');
+            lsBtn.className = 'more-btn'; lsBtn.textContent = '选择文件…';
+            lsBtn.onclick = async () => {
+              try {
+                const r = await window.desktop.importLoginState();
+                if (!r) return;                                  // 用户取消 → 静默
+                if (!r.ok) { toast('导入失败：' + (r.err || '文件无法解析'), 'err'); return; }
+                const parts = [];
+                if (r.qq) parts.push('QQ 音乐');
+                if (r.ne) parts.push('网易云');
+                toast(parts.length ? '✅ 已导入 ' + parts.join(' + ') + ' 登录态' : '⚠️ 文件里没有可导入的登录态', parts.length ? '' : 'err');
+              } catch (e) { toast('导入失败：' + (e && e.message || e), 'err'); }
+            };
+            lsCard.appendChild(lsBtn);
+          }
+          if (window._timerContainer) window._timerContainer.appendChild(lsCard);
+        }
         // 初始化所有数字柱归位 0
         for (let i = 0; i < 6; i++) {
           const el = document.getElementById('rd' + i);

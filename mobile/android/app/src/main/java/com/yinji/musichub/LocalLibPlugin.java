@@ -18,7 +18,7 @@ public class LocalLibPlugin extends Plugin {
 
     @PluginMethod
     public void pick(final PluginCall call) {
-        SafPickActivity.launch(getActivity(), new SafPickActivity.OnResult() {
+        SafPickActivity.launch(getActivity(), false, new SafPickActivity.OnResult() {
             @Override
             public void onResult(JSONObject result) {
                 org.json.JSONArray files = result.optJSONArray("files");
@@ -31,6 +31,22 @@ public class LocalLibPlugin extends Plugin {
                 ret.put("failed", String.valueOf(result.optInt("failed")));
                 ret.put("skipped", String.valueOf(result.optInt("skipped")));
                 ret.put("files", files == null ? "[]" : files.toString());
+                call.resolve(ret);
+            }
+        });
+    }
+
+    /** B2 登录态导入：SAF 选任意文件（*.json）→ 读 UTF-8 文本回传 {ok, cancelled, err, text}。 */
+    @PluginMethod
+    public void pickJson(final PluginCall call) {
+        SafPickActivity.launch(getActivity(), true, new SafPickActivity.OnResult() {
+            @Override
+            public void onResult(JSONObject result) {
+                JSObject ret = new JSObject();
+                ret.put("ok", result.optBoolean("ok"));
+                ret.put("cancelled", result.optBoolean("cancelled"));
+                ret.put("err", result.optString("err", ""));
+                ret.put("text", result.optString("text", ""));
                 call.resolve(ret);
             }
         });

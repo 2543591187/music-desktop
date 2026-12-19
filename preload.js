@@ -80,6 +80,8 @@ contextBridge.exposeInMainWorld('desktop', {
   armWake: (hm) => ipcRenderer.send('wake:arm', hm),
   disarmWake: () => ipcRenderer.send('wake:disarm'),
   onWake: (cb) => ipcRenderer.on('wake:fire', () => cb()),
+  exportLoginState: () => ipcRenderer.invoke('login:export-state'),
+  saveLoginStateFile: (s) => ipcRenderer.invoke('login:save-state-file', s),
   winShow: () => ipcRenderer.send('win:show'),
   // 本地库标签写回（2026-12-18）
   rawTags: (paths) => ipcRenderer.invoke('lib:raw-tags', paths),

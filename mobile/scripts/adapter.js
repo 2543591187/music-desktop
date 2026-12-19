@@ -699,6 +699,30 @@ async function netImport(text) {
   return { tracks, skipped: Math.max(0, totalReq - tracks.length), playlistUrl };
 }
 
+// importLoginState（B2 2026-12-19）：SAF 选桌面「导出登录态」JSON → 写入两端 cookie 存储 → 广播登录态。
+// 桌面导出格式 {qq:"k=v; ...", ne:"k=encodeURIComponent(v); ...", ts}：QQ 值原样（与 LoginWebActivity 回传一致），
+// 网易云值已按 wire 格式编码（本端 cookie 串直接原样作 Cookie 头，中文必须已编码——main.js 1907 同款教训）。
+async function importLoginState() {
+  try {
+    const res = await LocalLib.pickJson();
+    if (!res || !res.ok) return null;   // 用户取消 → 渲染层静默
+    let data = null;
+    try { data = JSON.parse(res.text || ''); } catch (e) { return { ok: false, err: 'JSON 解析失败' }; }
+    let qq = false, ne = false;
+    if (data && typeof data.qq === 'string' && data.qq.length > 10) {
+      localStorage.setItem('mh_qq_cookie', data.qq);
+      qq = qqLogged(getQQCookies());
+    }
+    if (data && typeof data.ne === 'string' && data.ne.length > 10) {
+      localStorage.setItem(NE_CK_KEY, data.ne);
+      ne = neHasLogin();
+    }
+    if (qq) emitQQAuthChanged(true);
+    if (ne) emitAuthChanged(true);
+    return { ok: true, qq, ne };
+  } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
+}
+
 /* ------------------------------ 早起闹钟（A5 2026-12-19：local-notifications 每日定时通知） ------------------------------ */
 // 桌面语义（main.js 472-492）：每天 HH:MM 触发一次——系统通知 + 渲染层 onWake 回调开始播放。
 // 安卓：LocalNotifications 每日重复计划——应用被杀/后台时通知仍由系统送达（真闹钟语义）；
@@ -750,7 +774,7 @@ async function onWake(cb) {
 //   file:// 媒体被系统 "URL safety check" 拦截（ERR code=4）、localhost http 被明文/混合内容策略拦截，
 //   blob: 与 data: 放行（readFile→Blob→objectURL 实测 dur=6.0s OK）→ 本地播放走 blob 通路。
 //   文件由原生 SafPickActivity 拷入 getFilesDir()/Music/（= Filesystem DATA 目录，readFile 可读，已实证）。
-const LOCAL_LIB_KEY = '***';
+const LOCAL_LIB_KEY = 'mh_local_lib';
 const MUSIC_SUBDIR = 'Music';
 const LIB_DIR_LABEL = '应用内置音乐库';
 const MIME_BY_EXT = { mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/opus', wma: 'audio/x-ms-wma' };
@@ -1056,6 +1080,7 @@ window.desktop = {
   onLibChanged,
   readLrc,
   localPlayUrl,                         // A4 新增：本地曲目 blob 播放地址（渲染层播放点守卫调用）
+  importLoginState,                    // B2：SAF 导入桌面导出的登录态 JSON
   rawTags: async () => ({}),
   writeTags: async () => [],
 

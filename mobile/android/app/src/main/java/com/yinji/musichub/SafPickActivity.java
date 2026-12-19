@@ -35,22 +35,30 @@ public class SafPickActivity extends Activity {
     private static final int REQ_PICK = 0x4C42;
     private static OnResult pending;
     private boolean resolved = false;
+    private boolean jsonMode = false;   // B2：true = 选任意文件读 UTF-8 文本（登录态导入），false = 选音频拷入库
 
-    public static void launch(Activity a, OnResult cb) {
+    public static void launch(Activity a, boolean jsonMode, OnResult cb) {
         pending = cb;
-        a.startActivity(new Intent(a, SafPickActivity.class));
+        Intent i = new Intent(a, SafPickActivity.class);
+        i.putExtra("jsonMode", jsonMode);
+        a.startActivity(i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        jsonMode = getIntent() != null && getIntent().getBooleanExtra("jsonMode", false);
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("audio/*");
-        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                "audio/mpeg", "audio/flac", "audio/mp4", "audio/x-m4a", "audio/aac",
-                "audio/ogg", "audio/opus", "audio/wav", "audio/x-wav", "audio/x-ms-wma"});
+        if (jsonMode) {
+            i.setType("*/*");   // .json 的 MIME 因设备/文件管理器而异，全量显示让用户挑
+        } else {
+            i.setType("audio/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "audio/mpeg", "audio/flac", "audio/mp4", "audio/x-m4a", "audio/aac",
+                    "audio/ogg", "audio/opus", "audio/wav", "audio/x-wav", "audio/x-ms-wma"});
+        }
         try {
             startActivityForResult(i, REQ_PICK);
         } catch (Exception e) {
@@ -63,6 +71,21 @@ public class SafPickActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null) {
             finishWith(result(false, true, null, 0, 0, 0, null));
+            return;
+        }
+        if (jsonMode) {
+            // B2：读第一个选中的文件为 UTF-8 文本回传（登录态 JSON）
+            Uri one = (data.getClipData() != null) ? data.getClipData().getItemAt(0).getUri() : data.getData();
+            if (one == null) { finishWith(result(false, true, null, 0, 0, 0, null)); return; }
+            try (InputStream in = getContentResolver().openInputStream(one);
+                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                finishWith(jsonTextResult(bos.toString("UTF-8")));
+            } catch (Exception e) {
+                finishWith(result(false, false, null, 0, 0, 0, "读取文件失败: " + e.getMessage()));
+            }
             return;
         }
         List<Uri> uris = new ArrayList<>();
@@ -156,6 +179,16 @@ public class SafPickActivity extends Activity {
         } finally {
             try { m.release(); } catch (Exception ignored) {}
         }
+    }
+
+    private JSONObject jsonTextResult(String text) {
+        JSONObject r = new JSONObject();
+        try {
+            r.put("ok", true);
+            r.put("cancelled", false);
+            r.put("text", text == null ? "" : text);
+        } catch (Exception ignored) {}
+        return r;
     }
 
     private JSONObject result(boolean ok, boolean cancelled, JSONArray files, int added, int failed, int skipped, String err) {

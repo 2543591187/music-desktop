@@ -491,6 +491,31 @@ ipcMain.on('wake:disarm', () => {
   mainLogLine('info', ['[wake] disarmed']);
 });
 
+/* ---- B2 登录态直传（2026-12-19）：导出 QQ/网易云 cookie 为 JSON 文件 → 手机 App SAF 导入，免重复登录 ---- */
+ipcMain.handle('login:export-state', async () => {
+  try {
+    const qqMap = await readQQCookies();
+    const neMap = await readAuthCookies();
+    // QQ 值原样拼串（与移动端 LoginWebActivity 回传格式一致；uin/p_skey/qqmusic_key 实践均 URL 安全）
+    const qq = Object.entries(qqMap).map(([k, v]) => k + '=' + v).join('; ');
+    // 网易云值按 wire 格式编码：手机侧把 cookie 串直接原样作 Cookie 头，中文（nickname）必须 percent-encode
+    const ne = Object.entries(neMap).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('; ');
+    return { qq, ne, ts: Date.now() };
+  } catch (e) { return { qq: '', ne: '', ts: Date.now(), err: String((e && e.message) || e) }; }
+});
+ipcMain.handle('login:save-state-file', async (_e, jsonStr) => {
+  try {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: '导出登录态',
+      defaultPath: 'musichub-login-state.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (canceled || !filePath) return { ok: false, cancelled: true };
+    fs.writeFileSync(filePath, String(jsonStr || ''), 'utf8');
+    return { ok: true, path: filePath };
+  } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
+});
+
 /* ---- 迷你播放模式（2026-10-25）：常顶层小窗，封面 + 上一/播放暂停/下一/关闭 ---- */
 let miniWin = null;
 function sendMini(state) {
