@@ -316,7 +316,7 @@ function verNewer(a, b) {
   return false;
 }
 async function fetchLatestRelease() {
-  // api.github.com 直连优先（实测本机 0.9s 通），失败走 gh-proxy 镜像 API
+  // api.github.com 直连优先，失败走 gh-proxy 镜像 API
   const paths = [
     'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest',
     'https://gh-proxy.com/https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest',
@@ -324,7 +324,12 @@ async function fetchLatestRelease() {
   let lastErr = null;
   for (const u of paths) {
     try {
-      const r = await CapacitorHttp.request({ url: u, method: 'GET', headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MusicHub-Android' }, connectTimeout: 12000, readTimeout: 12000 });
+      // 8s 竞赛超时：国内直连 api.github.com 可挂起数十秒（插件自带 12s connectTimeout 也迟迟不触发），
+      // 竞赛超时让 gh-proxy 回退更快生效（实证 2026-12-19：A6 弹窗在 ~24-48s 后才出现，探针 8s 窗口错过）
+      const r = await Promise.race([
+        CapacitorHttp.request({ url: u, method: 'GET', headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'MusicHub-Android' } }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 8s')), 8000)),
+      ]);
       if (r.status >= 200 && r.status < 300) return parseBody(r.data);
       lastErr = new Error('HTTP ' + r.status);
     } catch (e) { lastErr = e; }
@@ -734,17 +739,29 @@ let wakeListenersBound = false;
 
 async function armWake(hm) {
   try {
-    await LocalNotifications.requestPermissions();   // API 33+ 首次弹系统授权框
+    // 已授权就不再调 requestPermissions：后台/锁屏时 MIUI 权限框被系统 BAL 规则拦截会永久挂起
+    // （GrantPermissionsActivity launch blocked 实证 2026-12-19）；被拒也不盲目 schedule（插件会静默挂起 PluginCall）
+    let p = null;
+    try { p = await LocalNotifications.checkPermissions(); } catch (e) { /* 旧版无此 API 则走 request */ }
+    if (!p || p.display !== 'granted') {
+      const r = await LocalNotifications.requestPermissions();
+      if (!r || r.display !== 'granted') { console.log('[adapter armWake] 通知权限被拒，闹钟未注册'); return; }
+    }
     await LocalNotifications.cancel({ notifications: [{ id: WAKE_NOTIF_ID }] });
     const s = String(hm || '');
     if (!/^\d{2}:\d{2}$/.test(s)) return;   // 非法/空 = 只撤不装（mh_wake 由渲染层自己写）
     const parts = s.split(':');
+    // 只发 on、不发 every：实证（2026-12-19 alarm dump + 插件源码）on+every 会命中插件 everyInterval
+    // 分支——on 钟点被忽略、首响=now+24h、setRepeating(RTC) 不唤醒且 18h 窗口。on-only 走 nextTrigger
+    // 钟点 + CRON_KEY 触发后自动重排次日；allowWhileIdle:true → setExactAndAllowWhileIdle(RTC_WAKEUP)
+    // 锁屏/Doze 可唤醒。注意插件重调度路径是 setExact(RTC) 不唤醒——每日重复的唤醒可靠性需应用
+    // 前台重武装（boot re-arm 已覆盖）或自研 setAlarmClock 插件（后续迭代）。
     await LocalNotifications.schedule({
       notifications: [{
         id: WAKE_NOTIF_ID,
         title: '⏰ 到点了',
         body: '音集 MusicHub 开始播放',
-        schedule: { on: { hour: parseInt(parts[0], 10), minute: parseInt(parts[1], 10) }, every: 'day' },
+        schedule: { on: { hour: parseInt(parts[0], 10), minute: parseInt(parts[1], 10) }, allowWhileIdle: true },
       }],
     });
     console.log('[adapter armWake] daily ' + s);

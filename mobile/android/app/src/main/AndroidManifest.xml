@@ -49,4 +49,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 闹钟唤醒（A5）：A13+ 安装时自动授予，免去插件 doSchedule 跳「闹钟和提醒」设置页等结果
+         （后台/锁屏时该设置页被 BAL 拦截会挂起 PluginCall）；A12 回落插件自带的 SCHEDULE_EXACT_ALARM 引导 -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 </manifest>
