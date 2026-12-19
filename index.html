@@ -2953,9 +2953,9 @@
       };
       if (isQueue) {
         const act = rowEl.querySelector('.act');
-        act.innerHTML = '<button class="icon-btn" data-act="rm" title="移出队列"></button>'
-          + (t.path ? '' : '<button class="icon-btn" data-act="dl" title="下载歌曲到本地" style="font-size:13px;font-weight:700"></button>')
-          + '<button class="icon-btn" data-act="pl" title="加入我的歌单" style="font-size:13px;font-weight:700"></button>';
+        act.innerHTML = '<button class="icon-btn" data-act="rm" title="移出队列" style="font-size:13px;font-weight:700">✕</button>'
+          + (t.path ? '' : '<button class="icon-btn" data-act="dl" title="下载歌曲到本地" style="font-size:13px;font-weight:700">⬇</button>')
+          + '<button class="icon-btn" data-act="pl" title="加入我的歌单" style="font-size:13px;font-weight:700">＋</button>';
         act.querySelector('[data-act="rm"]').onclick = (e) => {
           e.stopPropagation();
           if (S.dlSel.has(t)) S.dlSel.delete(t);
