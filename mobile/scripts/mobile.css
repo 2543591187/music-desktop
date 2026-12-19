@@ -137,3 +137,18 @@ html.mh-mobile .row .rate { display: none; }
    窄屏各自被压缩 → CJK 词中折行、错落分块（真机实锤「这/里支持」）→ 移动改 block 自然流 */
 html.mh-mobile .fulltrack-banner { display: block; line-height: 1.7; }
 
+/* 搜索建议移动改进流（2026-12-19 用户真机反馈：absolute 浮层盖住抽屉导航，输入时点不到）
+   → side-search 允许换行，sug 占输入框下整行（推内容不遮挡）；限高内滚。
+   压平背景/边框/阴影避免「盒中盒」观感；桌面仍是 absolute 浮层，零影响 */
+html.mh-mobile .side-search { flex-wrap: wrap; }
+html.mh-mobile .search-sug {
+  position: static;
+  flex-basis: 100%;
+  max-height: 42vh;
+  overflow-y: auto;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+

@@ -43,10 +43,15 @@ document.addEventListener('DOMContentLoaded', () => {
       else { sidebar.classList.add('open'); mask.classList.add('show'); }
     });
     mask.addEventListener('click', close);
-    // 点导航项/数据源切换后自动收抽屉（事件委托，不影响渲染层自己的 handler）
+    // 点导航项/数据源切换/搜索建议后自动收抽屉（事件委托，不影响渲染层自己的 handler）
     sidebar.addEventListener('click', (e) => {
-      if (e.target.closest('.nav-item') || e.target.closest('.src-btn')) close();
+      if (e.target.closest('.nav-item') || e.target.closest('.src-btn') || e.target.closest('.search-sug')) close();
     });
+    // 回车执行搜索也自动收抽屉（直接看结果，2026-12-19 用户反馈搜索挡侧边栏同轮修）
+    try {
+      const si = document.querySelector('#searchInput');
+      if (si) si.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(); });
+    } catch (e) { /* ignore */ }
     // 返回键：抽屉开着先关抽屉，否则退出应用（SPA 无历史后退语义）
     try {
       CapApp.addListener('backButton', () => {
