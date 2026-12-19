@@ -98,3 +98,27 @@ html.mh-mobile .qr-img-wrap { width: min(260px, 72vw); height: min(260px, 72vw);
 
 /* ===== 全屏歌词：桌面已有 @media(max-width:720px) 收紧规则，
    手机 CSS 宽度 < 720 自动命中，此处无需重复 ===== */
+
+/* ===== 列表行移动布局（2026-12-19 修复：桌面 7 列网格在窄屏把标题列挤到 ~0-15px，
+   歌名几乎不可见——用户真机反馈）=====
+   两行紧凑布局：封面 + 歌名/时长 上行，艺人/操作按钮 下行。
+   .idx 保留窄列不隐藏：队列批量选择模式会把它替换成勾选框（index.html ~3011），
+   font-size:0 只藏序号数字、勾选框照常显示。专辑列移动端隐藏（空间换可读性）。 */
+html.mh-mobile .list-head { display: none; }
+html.mh-mobile .row {
+  grid-template-columns: 16px 40px 1fr auto;
+  grid-template-areas:
+    "sel  cover name  dur"
+    "sel  cover artist act";
+  gap: 2px 10px;
+  padding: 8px 10px;
+  align-items: center;
+}
+html.mh-mobile .row .idx { grid-area: sel; font-size: 0; }
+html.mh-mobile .row .play-ic { display: none; }
+html.mh-mobile .row .cover { grid-area: cover; width: 40px !important; height: 40px !important; }
+html.mh-mobile .row .t-name { grid-area: name; }
+html.mh-mobile .row .t-artist { grid-area: artist; }
+html.mh-mobile .row .t-album { display: none; }
+html.mh-mobile .row .t-dur { grid-area: dur; }
+html.mh-mobile .row .act { grid-area: act; }
