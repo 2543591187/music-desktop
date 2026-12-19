@@ -134,7 +134,7 @@ public class SafPickActivity extends Activity {
     private long durationOf(Uri uri) {
         MediaMetadataRetriever m = new MediaMetadataRetriever();
         try {
-            m.setDataSource(getContentResolver(), uri);
+            m.setDataSource(this, uri);
             String d = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             return d == null ? 0 : Long.parseLong(d);
         } catch (Exception e) {
@@ -144,10 +144,11 @@ public class SafPickActivity extends Activity {
         }
     }
 
-    private String tagOf(Uri uri, String key) {
+    // compileSdk 37：METADATA_KEY_* 为 int 键，extractMetadata(int)→String（CI 编译错误实证）
+    private String tagOf(Uri uri, int key) {
         MediaMetadataRetriever m = new MediaMetadataRetriever();
         try {
-            m.setDataSource(getContentResolver(), uri);
+            m.setDataSource(this, uri);
             String v = m.extractMetadata(key);
             return v == null ? "" : v;
         } catch (Exception e) {
