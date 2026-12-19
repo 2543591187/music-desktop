@@ -42,16 +42,18 @@ public class LoginWebActivity extends Activity {
 
     private static OnResult pending;
 
+    private String mode = "netease";
     private WebView web;
     private ProgressBar progress;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean done = false;
     private boolean resolved = false;
 
-    public static void launch(Activity a, String url, OnResult cb) {
+    public static void launch(Activity a, String url, String mode, OnResult cb) {
         pending = cb;
         Intent i = new Intent(a, LoginWebActivity.class);
         i.putExtra("url", url);
+        i.putExtra("mode", mode != null ? mode : "netease");
         a.startActivity(i);
     }
 
@@ -60,6 +62,8 @@ public class LoginWebActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         final String url = getIntent().getStringExtra("url");
+        String m0 = getIntent().getStringExtra("mode");
+        mode = (m0 != null && !m0.isEmpty()) ? m0 : "netease";
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -72,7 +76,7 @@ public class LoginWebActivity extends Activity {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         bar.setPadding(pad, pad, pad / 2, pad / 2);
         TextView title = new TextView(this);
-        title.setText("登录网易云音乐");
+        title.setText("qq".equals(mode) ? "登录QQ音乐" : "登录网易云音乐");
         title.setTextColor(Color.WHITE);
         title.setTextSize(17);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -141,6 +145,20 @@ public class LoginWebActivity extends Activity {
         @Override
         public void run() {
             if (done || web == null) return;
+            if ("qq".equals(mode)) {
+                // QQ 音乐：4 域合并 cookie + pt_ 前缀映射（对齐桌面 readQQCookies），
+                // uin && (p_skey || qqmusic_key) 即已登录
+                java.util.Map<String, String> ck = readQQCookieMap();
+                boolean ok = !isBlank(ck.get("uin"))
+                        && (!isBlank(ck.get("p_skey")) || !isBlank(ck.get("qqmusic_key")));
+                if (ok) {
+                    done = true;
+                    handler.postDelayed(() -> finishWith(true, false, mapToCookieString(readQQCookieMap())), 900);
+                    return;
+                }
+                handler.postDelayed(this, 1000);
+                return;
+            }
             // 公共 SDK 只有单参 getCookie(url)（双参是 @hide）；从全量 cookie 串解析 MUSIC_U 段
             String all0 = CookieManager.getInstance().getCookie(COOKIE_URL);
             boolean hasMu = false;
@@ -164,6 +182,41 @@ public class LoginWebActivity extends Activity {
             handler.postDelayed(this, 1000);
         }
     };
+
+    private static final String[] QQ_COOKIE_URLS = {"https://y.qq.com", "https://xui.ptlogin2.qq.com", "https://ptlogin2.qq.com", "https://qq.com"};
+
+    private static boolean isBlank(String s) { return s == null || s.trim().isEmpty(); }
+
+    // 4 域合并 cookie（后域覆盖前域，与桌面 readQQCookies 一致）+ pt_ 前缀映射成 uin/p_skey
+    private java.util.Map<String, String> readQQCookieMap() {
+        java.util.LinkedHashMap<String, String> map = new java.util.LinkedHashMap<>();
+        CookieManager cm = CookieManager.getInstance();
+        for (String u : QQ_COOKIE_URLS) {
+            String all;
+            try { all = cm.getCookie(u); } catch (Exception e) { continue; }
+            if (all == null) continue;
+            for (String part : all.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq > 0) {
+                    String k = part.substring(0, eq).trim();
+                    String v = part.substring(eq + 1).trim();
+                    if (!k.isEmpty()) map.put(k, v);
+                }
+            }
+        }
+        if (!map.containsKey("uin") && map.containsKey("pt_uin")) map.put("uin", map.get("pt_uin"));
+        if (!map.containsKey("p_skey") && map.containsKey("pt_p_skey")) map.put("p_skey", map.get("pt_p_skey"));
+        return map;
+    }
+
+    private String mapToCookieString(java.util.Map<String, String> map) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append("=").append(e.getValue());
+        }
+        return sb.toString();
+    }
 
     private void finishWith(boolean ok, boolean cancelled, String cookies) {
         if (resolved) return;

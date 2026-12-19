@@ -416,10 +416,12 @@ async function qqSearch(word, page) {
   } catch (e) { console.log('[adapter qq:search] failed:', e && e.message); return { tracks: [], total: 0 }; }
 }
 
-// 整曲地址：musicu.fcg vkey（main.js 1270-1299；安卓 M1 未登录 → uin '0' 仅免费歌）
+// 整曲地址：musicu.fcg vkey（移植 main.js 1289-1317；A2：注入 QQ 登录 cookie → VIP 歌可解析）
 async function qqPlayUrl(mid) {
   try {
-    const uin = '0';
+    const ck = getQQCookies();
+    const logged = qqLogged(ck);
+    const uin = logged ? ck.uin : '0';
     const body = JSON.stringify({
       req_1: {
         module: 'vkey.GetVkeyServer', method: 'CgiGetVkey',
@@ -431,13 +433,15 @@ async function qqPlayUrl(mid) {
       loginUin: uin,
       comm: { uin, format: 'json', ct: 24, cv: 0 },
     });
+    const headers = {
+      'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/',
+      'content-type': 'application/json;charset=UTF-8',
+    };
+    if (logged) headers['Cookie'] = qqCookieHeader(ck);
     const r = await CapacitorHttp.request({
       url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
       method: 'POST',
-      headers: {
-        'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/',
-        'content-type': 'application/json;charset=UTF-8',
-      },
+      headers,
       data: body,
       connectTimeout: 15000, readTimeout: 15000,
     });
@@ -462,6 +466,126 @@ async function qqLyric(mid) {
     const t = typeof r.data === 'string' ? r.data : '';
     return /^\[ti:|^\[0\d{2}:/m.test(t) ? t : null;
   } catch (e) { console.log('[adapter qq:lyric] failed mid=' + mid + ':', e && e.message); return null; }
+}
+
+/* ------------------------------ QQ 音乐登录 + VIP 解锁 + 歌单同步（A2 2026-12-19） ------------------------------ */
+// 登录态存储：mh_qq_cookie = "***"
+// （LoginWebActivity qq 模式已做 4 域合并 + pt_ 前缀映射，等价桌面 readQQCookies 的输出）
+function getQQCookies() {
+  try {
+    const s = localStorage.getItem('mh_qq_cookie') || '';
+    const map = {};
+    s.split(';').forEach((part) => {
+      const eq = part.indexOf('=');
+      if (eq > 0) map[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+    });
+    return map;
+  } catch (e) { return {}; }
+}
+function qqCookieHeader(ck) {
+  return Object.entries(ck).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('; ');
+}
+function qqLogged(ck) { return !!(ck && ck.uin && (ck.p_skey || ck.qqmusic_key)); }
+
+// 渲染层 qqplaylist 视图经 onQQAuthChanged 收登录态变化（登录成功→切视图+自动同步；取消/登出→恢复按钮）
+let qqAuthChangedCb = null;
+function onQQAuthChanged(cb) { qqAuthChangedCb = cb || null; return () => { qqAuthChangedCb = null; }; }
+function emitQQAuthChanged(loggedIn) {
+  if (qqAuthChangedCb) { try { qqAuthChangedCb({ loggedIn: !!loggedIn }); } catch (e) { /* ignore */ } }
+}
+
+async function qqAuthOpen() {
+  try {
+    const res = await LoginWeb.webLogin({ url: 'https://y.qq.com', mode: 'qq' });
+    if (res && res.ok && res.cookies) {
+      localStorage.setItem('mh_qq_cookie', res.cookies);
+      emitQQAuthChanged(true);
+      return { ok: true };
+    }
+    // 取消/失败：未登录时通知渲染层恢复按钮态（渲染层 loggedIn:false 分支 → render）
+    if (!qqLogged(getQQCookies())) emitQQAuthChanged(false);
+    return { ok: false, cancelled: !!(res && res.cancelled) };
+  } catch (e) {
+    console.log('[adapter qqAuthOpen] failed:', e && e.message);
+    if (!qqLogged(getQQCookies())) emitQQAuthChanged(false);
+    return { ok: false };
+  }
+}
+async function qqAuthStatus() { return { loggedIn: qqLogged(getQQCookies()) }; }
+async function qqAuthLogout() {
+  try { localStorage.removeItem('mh_qq_cookie'); } catch (e) { /* ignore */ }
+  // 全局 cookie 罐清空安全：两端登录态都存 localStorage（mh_netease_cookie/mh_qq_cookie），
+  // 罐子只服务登录窗轮询；不清的话下次开窗会拿陈旧 QQ cookie 立即「假成功」
+  try { await LoginWeb.clearCookies(); } catch (e) { /* ignore */ }
+  emitQQAuthChanged(false);
+  return { ok: true };
+}
+
+// qqPost：musicu.fcg POST（移植 main.js 1642-1649 + A2 Cookie 注入——私有歌单需登录态）
+async function qqPost(body) {
+  const ck = getQQCookies();
+  const headers = { 'content-type': 'application/json;charset=UTF-8', 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/' };
+  if (qqLogged(ck)) headers['Cookie'] = qqCookieHeader(ck);
+  const r = await CapacitorHttp.request({
+    url: 'https://u.y.qq.com/cgi-bin/musicu.fcg', method: 'POST', headers,
+    data: JSON.stringify(body), connectTimeout: 15000, readTimeout: 15000,
+  });
+  return parseBody(r.data);
+}
+
+// qqTrackFromSong：移植 main.js 1650-1662 原样（duration 秒→毫秒，与网易云字段对齐）
+function qqTrackFromSong(it) {
+  return {
+    source: 'qq',
+    onlineId: it.mid,
+    trackName: it.name || it.title || '',
+    artistName: (it.singer || []).map(a => a.name).join('/'),
+    collectionName: (it.album && (it.album.name || it.album.title)) || '',
+    duration: (it.interval || 0) * 1000,
+    cover: (it.album && it.album.pmid)
+      ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + String(it.album.pmid).replace(/_\d+$/, '') + '.jpg'
+      : '',
+  };
+}
+
+// qqSync：移植 main.js 1663-1681（GetPlaylistByUin，过滤「我喜欢的音乐」）
+async function qqSync() {
+  const ck = getQQCookies();
+  if (!ck.uin || !(ck.p_skey || ck.qqmusic_key)) return { playlists: [], loggedIn: false };
+  try {
+    const j = await qqPost({ 'music.musicasset.PlaylistBaseRead': { method: 'GetPlaylistByUin', module: 'music.musicasset.PlaylistBaseRead', param: { uin: ck.uin } } });
+    const d = j && j['music.musicasset.PlaylistBaseRead'] && j['music.musicasset.PlaylistBaseRead'].data;
+    const arr = (d && (d.v_playlist || d.playlist)) || [];
+    const playlists = arr
+      .filter((p) => p && p.tid && !/我喜欢的音乐|我喜欢$/.test(p.dirName || ''))
+      .map((p) => ({ id: String(p.tid), name: p.dirName || '歌单', count: p.songNum || 0 }));
+    return { playlists, loggedIn: true };
+  } catch (e) { return { playlists: [], loggedIn: true }; }
+}
+
+// qqPlaylistTracks：移植 main.js 1682-1704（CgiGetDiss 分页拉全，最多 6000 首）
+async function qqPlaylistTracks(disstid) {
+  if (!disstid) return { tracks: [], name: '' };
+  try {
+    let name = '';
+    const tracks = [];
+    let begin = 0;
+    for (let i = 0; i < 60; i++) {
+      const j = await qqPost({ 'music.srfDissInfo.DissInfo': { method: 'CgiGetDiss', module: 'music.srfDissInfo.DissInfo', param: { disstid: Number(disstid), dirid: 0, tag: true, song_begin: begin, song_num: 100, onlysonglist: false } } });
+      const d = j && j['music.srfDissInfo.DissInfo'] && j['music.srfDissInfo.DissInfo'].data;
+      if (!d) break;
+      if (!name && d.dirinfo) name = d.dirinfo.title || '';
+      const sl = d.songlist || [];
+      for (const sg of sl) {
+        const t = qqTrackFromSong(sg);
+        if (t.onlineId && t.trackName) tracks.push(t);
+      }
+      const total = d.total_song_num || 0;
+      begin += sl.length;
+      if (!sl.length || begin >= total || begin >= 6000) break;
+    }
+    return { tracks, name };
+  } catch (e) { return { tracks: [], name: '' }; }
 }
 
 /* ------------------------------ 歌单文本导入（M2：逐行移植 main.js net:import 1003-1105） ------------------------------ */
@@ -803,8 +927,8 @@ window.desktop = {
   qqSearch,
   qqPlayUrl,
   qqLyric,
-  qqSync: emptyLists,
-  qqPlaylistTracks: async () => ({ tracks: [] }),
+  qqSync,
+  qqPlaylistTracks,
 
   /* --- 账号登录（M3 方案A：应用内登录窗抓 cookie，等价桌面扫码） --- */
   authOpen,
@@ -818,12 +942,12 @@ window.desktop = {
   onQrError: onStub,
   onQrRestore: onStub,
   onQrState: onStub,
-  qqAuthOpen: noop,
-  qqAuthStatus: async () => ({ loggedIn: false }),
+  qqAuthOpen,
+  qqAuthStatus,
   qqAuthCancel: noop,
   qqAuthRefresh: noop,
-  qqAuthLogout: async () => null,
-  onQQAuthChanged: onStub,
+  qqAuthLogout,
+  onQQAuthChanged,
 
   /* --- 下载（M2：CapacitorHttp 二进制 + Filesystem 写盘） --- */
   pickDownloadDir,

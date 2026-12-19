@@ -22,7 +22,8 @@ public class LoginWebPlugin extends Plugin {
     @PluginMethod
     public void webLogin(final PluginCall call) {
         String url = call.getString("url", "https://music.163.com/#/login");
-        LoginWebActivity.launch(getActivity(), url, new LoginWebActivity.OnResult() {
+        String mode = call.getString("mode", "netease");
+        LoginWebActivity.launch(getActivity(), url, mode, new LoginWebActivity.OnResult() {
             @Override
             public void onResult(JSONObject result) {
                 JSObject ret = new JSObject();
