@@ -124,3 +124,8 @@ html.mh-mobile .row .t-dur { grid-area: dur; }
 html.mh-mobile .row .act { grid-area: act; }
 /* 评分星在窄屏占 ~100px 挤掉歌名列（真机实测 name 仅 64px）；移动端隐藏保歌名可读 */
 html.mh-mobile .row .rate { display: none; }
+
+/* 说明横幅：桌面 display:flex 把纯文本节点和 <b> 拆成独立 flex 子项，
+   窄屏各自被压缩 → CJK 词中折行、错落分块（真机实锤「这/里支持」）→ 移动改 block 自然流 */
+html.mh-mobile .fulltrack-banner { display: block; line-height: 1.7; }
+
