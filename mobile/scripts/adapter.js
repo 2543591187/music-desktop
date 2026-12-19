@@ -970,7 +970,7 @@ async function cardSave(dataUrl, name) {
 // 桌面版=扫码（需第二台设备）；同一台手机扫不了自己的屏 → 原生 LoginWebActivity
 // 打开网易云官方登录页（与桌面扫码抽屉同页 music.163.com/#/login），轮询全局
 // CookieManager，MUSIC_U 出现即登录成功，cookie 回传后与扫码登录完全等价。
-const NE_CK_KEY = 'mh_…okie';
+const NE_CK_KEY = 'mh_netease_cookie';
 const NE_UID_KEY = '***';
 
 function neCookies() { try { return localStorage.getItem(NE_CK_KEY) || ''; } catch (e) { return ''; } }
