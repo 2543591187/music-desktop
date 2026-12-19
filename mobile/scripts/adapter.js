@@ -14,6 +14,7 @@
 import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Filesystem as CapFilesystem } from '@capacitor/filesystem';
+import { LocalNotifications } from '@capacitor/local-notifications';   // A5 早起闹钟
 import { Share as CapShare } from '@capacitor/share';
 
 // M3 登录窗插件（原生 LoginWebActivity：官方登录页 + cookie 捕获；经 capacitor.plugins.json 注册）
@@ -698,6 +699,52 @@ async function netImport(text) {
   return { tracks, skipped: Math.max(0, totalReq - tracks.length), playlistUrl };
 }
 
+/* ------------------------------ 早起闹钟（A5 2026-12-19：local-notifications 每日定时通知） ------------------------------ */
+// 桌面语义（main.js 472-492）：每天 HH:MM 触发一次——系统通知 + 渲染层 onWake 回调开始播放。
+// 安卓：LocalNotifications 每日重复计划——应用被杀/后台时通知仍由系统送达（真闹钟语义）；
+// 应用在前台时 localNotificationReceived → 渲染层回调 → 与桌面同款「到点了，开始播放」。
+// 渲染层 UI（设置页时间输入/保存/取消）与 boot 重武装（mh_wake）已存在，安卓零改动接线。
+const WAKE_NOTIF_ID = 9701;
+let wakeCb = null;
+let wakeListenersBound = false;
+
+async function armWake(hm) {
+  try {
+    await LocalNotifications.requestPermissions();   // API 33+ 首次弹系统授权框
+    await LocalNotifications.cancel({ notifications: [{ id: WAKE_NOTIF_ID }] });
+    const s = String(hm || '');
+    if (!/^\d{2}:\d{2}$/.test(s)) return;   // 非法/空 = 只撤不装（mh_wake 由渲染层自己写）
+    const parts = s.split(':');
+    await LocalNotifications.schedule({
+      notifications: [{
+        id: WAKE_NOTIF_ID,
+        title: '⏰ 到点了',
+        body: '音集 MusicHub 开始播放',
+        schedule: { on: { hour: parseInt(parts[0], 10), minute: parseInt(parts[1], 10) }, every: 'day' },
+      }],
+    });
+    console.log('[adapter armWake] daily ' + s);
+  } catch (e) { console.log('[adapter armWake] failed:', e && e.message); }
+}
+async function disarmWake() {
+  try { await LocalNotifications.cancel({ notifications: [{ id: WAKE_NOTIF_ID }] }); } catch (e) { /* ignore */ }
+}
+async function onWake(cb) {
+  wakeCb = cb || null;
+  if (wakeListenersBound) return () => { wakeCb = null; };
+  wakeListenersBound = true;
+  try {
+    // 前台收到通知 → 触发渲染层回调（开始播放）
+    LocalNotifications.addListener('localNotificationReceived', (n) => {
+      if (n && Number(n.id) === WAKE_NOTIF_ID && wakeCb) { try { wakeCb(); } catch (e) { /* ignore */ } }
+    });
+    // 点按通知进应用（后台/被杀场景尽力而为）→ 同样触发
+    LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+      if (a && a.notification && Number(a.notification.id) === WAKE_NOTIF_ID && wakeCb) { try { wakeCb(); } catch (e) { /* ignore */ } }
+    });
+  } catch (e) { console.log('[adapter onWake] bind failed:', e && e.message); }
+}
+
 /* ------------------------------ 本地库（A4 2026-12-19：SAF 导入 → DATA/Music + blob 播放） ------------------------------ */
 // 真机探针结论（2026-12-19 小米12/HyperOS，CDP 实测）：
 //   file:// 媒体被系统 "URL safety check" 拦截（ERR code=4）、localhost http 被明文/混合内容策略拦截，
@@ -1079,9 +1126,9 @@ window.desktop = {
   notifyTrack: noop,
 
   /* --- 早起闹钟（M3：local-notifications 定时通知） --- */
-  armWake: noop,
-  disarmWake: noop,
-  onWake: onStub,
+  armWake,
+  disarmWake,
+  onWake,
 
   /* --- 自动更新（M3：GitHub Releases 检查 + 浏览器下载 APK） --- */
   checkUpdate: noop,
