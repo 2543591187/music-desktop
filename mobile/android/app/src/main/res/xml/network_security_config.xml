@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QQ 音乐 vkey 接口返回 http sip 播放地址（QQ 官方客户端/桌面版同样直接播 http）；
+     Android 默认禁 cleartext 会拦掉 QQ 在线播放（2026-12-19 真机实证：
+     "Cleartext HTTP traffic to aqqmusic.tc.qq.com not permitted"）。
+     仅对 QQ 媒体域放行明文，其余域名维持系统默认（全 https）。 -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">qqmusic.qq.com</domain>
+        <domain includeSubdomains="true">tc.qq.com</domain>
+    </domain-config>
+</network-security-config>
