@@ -152,3 +152,32 @@ html.mh-mobile .search-sug {
   box-shadow: none;
 }
 
+/* ===== 2026-12-19 三合一：播放栏瘦身 + 触控加大 + 全部播放可发现性（用户拍板「都做」）===== */
+/* 瘦身①：隐藏移动端死按钮——渲染层 isDesktop 守卫/adapter 无对应方法，
+   点了只弹「仅桌面版可用/开启失败」纯噪音：桌面歌词窗/缓存清理/切歌通知 */
+html.mh-mobile #dlyricBtn, html.mh-mobile #cacheBtn, html.mh-mobile #notifyBtn { display: none; }
+/* 瘦身②：行距收紧——目标 .right（藏死按钮后剩 6 枚）与 .np 同行成两行播放栏；
+   放不下时 flex-wrap 自然回落三行，仍远好于原 174px */
+html.mh-mobile .playerbar { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); gap: 3px 10px; }
+html.mh-mobile .np { min-width: 120px; }
+html.mh-mobile .np-cover { width: 40px; height: 40px; border-radius: 8px; }
+html.mh-mobile .np-title { font-size: 13px; }
+html.mh-mobile .lyric-toggle, html.mh-mobile .lyric-full-btn { padding: 7px; }
+html.mh-mobile #radioBtn { width: 36px; height: 36px; }
+html.mh-mobile .ctrl { gap: 4px; }
+html.mh-mobile .ctrl-row { gap: 5px; }
+html.mh-mobile .cbtn { width: 38px; height: 38px; }
+html.mh-mobile .pp { width: 44px; height: 44px; }
+html.mh-mobile .prog-row { gap: 6px; }
+/* 触控③：进度条命中区 5px→23px——padding 撑大 + 负 margin 抵消（视觉/布局高度不变）；
+   不对称：上 4px 只吃行间隙，下 14px 远离上方按钮避免误抢点击 */
+html.mh-mobile .prog { height: 23px; padding: 4px 0 14px; margin: -4px 0 -14px; background-clip: content-box; }
+/* 触控④：搜索联想 chips（原高 ~21px）与清除钮（原 ~15px）→ ≥30px */
+html.mh-mobile .recent-chips .chip { font-size: 12px; padding: 7px 12px; border-radius: 12px; }
+html.mh-mobile .recent-chips .rc-clear { font-size: 12px; padding: 7px 8px; }
+/* 触控⑤：下载面板头部 暂停/取消（原 ~17px）→ ≥30px */
+html.mh-mobile #dlPanel .dp-head button { font-size: 13px; padding: 8px 10px; }
+/* 全部播放可发现性：原纯图标（title 提示移动端不可见）与横幅文案「点全部播放」对不上号 → 图标+文字 */
+html.mh-mobile #playAllBtn { width: auto; padding: 0 9px; gap: 4px; }
+html.mh-mobile #playAllBtn::after { content: "全部播放"; font-size: 10.5px; letter-spacing: .5px; }
+
