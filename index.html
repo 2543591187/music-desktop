@@ -5551,6 +5551,7 @@
       p.pc = p.col;
       lfParts.push(p);
     }
+    if (lfParts.length > 12000) lfParts.splice(0, lfParts.length - 12000);   // 池硬上限：快换行/搓进度条时旧粒子不落定不清理，无界涨会掉帧（2026-12-25 soak 实测 59 次换行涨到 4.6 万）
     lfTrans = { t0: nowMs, dur: 900 }; lfSettledAt = nowMs / 1000; lfRestFadeAt = 0; lyricFullEl.classList.remove('lf-rest-on');   // 落定度自切换起算：光带扫过+点径胀在聚拢期同步开跑（实测可读性更好）
     if (!lfGlyphOn) { lfGlyphOn = true; lyricFullEl.classList.add('lf-glyph-on'); }
   }
