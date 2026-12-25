@@ -32,7 +32,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   let appProc;
   try {
     appProc = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'),
-      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`,
+      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio',
        '--disable-features=CalculateNativeWinOcclusion'],
       { cwd: ROOT, env: process.env, stdio: 'ignore' });
     appProc.on('exit', (c) => { if (Date.now() - t0 < 115000) console.log('APP_EXIT_early', c); });

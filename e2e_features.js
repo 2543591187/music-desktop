@@ -38,7 +38,7 @@ function withTimeout(p, ms, label) {
     } catch {}
     try { fs.rmSync(UDD, { recursive: true, force: true }); } catch {}
     appProc = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'),
-      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`,
+      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio',
        '--disable-features=CalculateNativeWinOcclusion'],
       { cwd: ROOT, env: process.env, stdio: 'ignore' });
     appProc.on('exit', (c) => { if (Date.now() - t0 < 100000) console.log('APP_EXIT_early', c); });
