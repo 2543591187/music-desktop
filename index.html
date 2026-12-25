@@ -5678,7 +5678,8 @@
     parts: () => lfParts.length, palette: () => lfPalette,
     setLines: (a) => { lyricLines = a; }, setTrans: (a) => { lyricTrans = a; }, render: renderLyricFull,
     sample: lfSample, textRect: lfTextRect,
-    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length, mode: () => lfMode,   // 探针用：读时间/跳时间/行数（2026-12-20）
+    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length, mode: () => lfMode,
+    cacheSet: (t, v) => lyricCacheSet(t, v),   // e2e 预置歌词缓存用（绕开在线 fetch 竞态，2026-12-25）   // 探针用：读时间/跳时间/行数（2026-12-20）
     eqBuild: () => { try { return !!eqGraphReady(); } catch (e) { return 'err:' + e.message; } },
     specSum: () => { if (!eqAnalyser) return -1; const b = new Uint8Array(eqAnalyser.frequencyBinCount); eqAnalyser.getByteFrequencyData(b); let s = 0, m = 0; for (const v of b) { s += v; if (v > m) m = v; } return s + ':' + m; },
     dbg: () => ({ pool: lfParts.length, live: lfParts.filter(p => !p.dead).length, anchor: lfAnchor, trans: !!lfTrans, glyphOn: lfGlyphOn, hasCur: !!lyricFullBody.querySelector('.lyric-line.cur') }),
