@@ -1084,11 +1084,12 @@
   const audioA = audio;
   const audioB = document.createElement('audio');
   audioB.preload = 'metadata';
+  const jls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return (v === null || v === undefined) ? d : v; } catch { return d; } };   // localStorage 安全读取：坏 JSON 不再白屏启动（2026-12-25 详细排查）
   const S = {
     view: 'discover',
     results: [],
     queue: [],
-    favorites: JSON.parse(localStorage.getItem('mh_favs') || '[]'),
+    favorites: jls('mh_favs', []),
     currentIndex: -1,
     mode: localStorage.getItem('mh_mode') || 'order',   // 播放模式三态 order/one/shuffle（2026-10-25）
     artists: [], artist: null, artistSongs: [],          // 艺人搜索（2026-10-25）
@@ -1107,18 +1108,18 @@
     qqPlaylist: [],
     qqSyncedPlaylists: [],
     qqOpenPlaylist: null,
-    myPlaylists: JSON.parse(localStorage.getItem('mh_mypls') || '[]'),   // 自建歌单（2026-10-21）
+    myPlaylists: jls('mh_mypls', []),   // 自建歌单（2026-10-21）
     myOpenPl: null,
-    history: JSON.parse(localStorage.getItem('mh_history') || '[]'),     // 播放历史（2026-10-21）
+    history: jls('mh_history', []),     // 播放历史（2026-10-21）
     rate: (parseFloat(localStorage.getItem('mh_rate')) || 1),           // 播放速度（2026-10-21）
     dlSelect: false, dlSel: new Set(),                                  // 批量下载选择态（2026-10-25，不持久化）
     libFilter: '',                                                       // 本地库筛选词（2026-10-25，不持久化）
     libGroup: ['none', 'folder', 'artist'].includes(localStorage.getItem('mh_libgroup')) ? localStorage.getItem('mh_libgroup') : 'none',   // 本地库分组方式（2026-12-07）
-    recent: JSON.parse(localStorage.getItem('mh_recent') || '[]'),       // 最近搜索（2026-10-25）
+    recent: jls('mh_recent', []),       // 最近搜索（2026-10-25）
     abA: 0, abB: 0,                                                      // A-B 循环点（2026-10-25，不持久化）
-    stats: JSON.parse(localStorage.getItem('mh_stats') || '{}'),         // 播放统计（2026-11-15）
-    ratings: JSON.parse(localStorage.getItem('mh_ratings') || '{}'),      // 歌曲评分 1-5 星（2026-12-10）
-    trackReg: JSON.parse(localStorage.getItem('mh_trackreg') || '{}'),
+    stats: jls('mh_stats', {}),         // 播放统计（2026-11-15）
+    ratings: jls('mh_ratings', {}),      // 歌曲评分 1-5 星（2026-12-10）
+    trackReg: jls('mh_trackreg', {}),
     favSort: localStorage.getItem('mh_favsort') === 'rating' ? 'rating' : 'default',  // 收藏排序（2026-12-10）
     hideDup: localStorage.getItem('mh_hidedup') === '1',                  // 本地库隐藏重复（2026-12-10）
     album: null, albumFrom: null,                                         // 专辑视图（2026-12-10）
@@ -1126,8 +1127,8 @@
     stopAfterCurrent: false,                                                    // 播完即停（2026-12-18）：当前曲播完自动停止（易失，不落盘）
     timerActive: false,                                                  // 定时是否激活（2026-11-15）
     timerNotify: null,                                                   // 定时通知命令（2026-11-15）
-    lyricOff: JSON.parse(localStorage.getItem('mh_lyroff') || '{}'),     // 每首歌词偏移秒数（2026-11-20）
-    lastSyncAt: JSON.parse(localStorage.getItem('mh_sync_at') || '{}'),  // 各来源最近歌单同步时间（2026-11-20）
+    lyricOff: jls('mh_lyroff', {}),     // 每首歌词偏移秒数（2026-11-20）
+    lastSyncAt: jls('mh_sync_at', {}),  // 各来源最近歌单同步时间（2026-11-20）
     notifyOn: localStorage.getItem('mh_notify') !== '0',                // 切歌系统通知开关（2026-11-20）
     xfade: [0, 3, 6, 10].includes(+localStorage.getItem('mh_xfade')) ? +localStorage.getItem('mh_xfade') : 0,   // 淡入淡出秒数（2026-12-06）
   };
