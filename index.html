@@ -5678,7 +5678,7 @@
     parts: () => lfParts.length, palette: () => lfPalette,
     setLines: (a) => { lyricLines = a; }, setTrans: (a) => { lyricTrans = a; }, render: renderLyricFull,
     sample: lfSample, textRect: lfTextRect,
-    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length,   // 探针用：读时间/跳时间/行数（2026-12-20）
+    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length, mode: () => lfMode,   // 探针用：读时间/跳时间/行数（2026-12-20）
     eqBuild: () => { try { return !!eqGraphReady(); } catch (e) { return 'err:' + e.message; } },
     specSum: () => { if (!eqAnalyser) return -1; const b = new Uint8Array(eqAnalyser.frequencyBinCount); eqAnalyser.getByteFrequencyData(b); let s = 0, m = 0; for (const v of b) { s += v; if (v > m) m = v; } return s + ':' + m; },
     dbg: () => ({ pool: lfParts.length, live: lfParts.filter(p => !p.dead).length, anchor: lfAnchor, trans: !!lfTrans, glyphOn: lfGlyphOn, hasCur: !!lyricFullBody.querySelector('.lyric-line.cur') }),
@@ -5704,6 +5704,8 @@
       if (!st) return;
       stagePlaying = !!st.playing;
       stageT = st.t;
+      window.__stageLast = st;   // 诊断钩子
+      if (st.mode && st.mode !== lfMode) { lfMode = st.mode; applyLfMode(); renderLyricFull(); }   // 模式跟随主窗
       if (st.trackId !== stageTrackId) {
         stageTrackId = st.trackId;
         lyricLines = st.lines || [];
@@ -5720,6 +5722,7 @@
       const t = S.queue[S.currentIndex] || {};
       window.desktop.stageSend({
         t: audio.currentTime, playing: !audio.paused,
+        mode: lfMode,   // 模式跟随：主窗切粒子/正常舞台同步（2026-12-25 审计）
         trackId: (S.currentIndex || -1) + ':' + (t.onlineId || t.path || t.trackName || ''),
         name: t.trackName || '', artist: t.artistName || '',
         lines: lyricLines, trans: lyricTrans,
