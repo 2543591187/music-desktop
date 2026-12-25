@@ -7,7 +7,7 @@ const WebSocket = require('ws');
 const ROOT = __dirname;
 const PORT = 9223;
 const UDD = 'C:/Users/25435/AppData/Roaming/MusicHub E2E';
-const LIB = 'C:\\Users\\25435\\AppData\\Local\\hermes\\profiles\\assistant\\cache\\scratch\\testlib';
+const LIB = 'C:\\Users\\25435\\AppData\\Local\\hermes\\cache\\scratch\\music-e2e\\testlib';
 
 const httpGet = (url) => new Promise((res, rej) => {
   http.get(url, (r) => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(JSON.parse(b))); }).on('error', rej);
@@ -67,6 +67,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       out.currentTime = Math.round(audio.currentTime * 10) / 10;
       document.getElementById('lyricFullBtn').click();
       await sleep(2200);
+      // 合成歌词注入：标准测试库 mp3 无内嵌词，粒子带断言需自给行数据（2026-12-20）
+      window.__lf.setLines([{ time: 0, text: '粒子测试行一' }, { time: 2.2, text: '粒子测试行二' }, { time: 4.4, text: '粒子测试行三' }]);
+      window.__lf.setTrans([]);
+      window.__lf.render();
+      await sleep(1200);
       const canvas = document.getElementById('lfParticles');
       const sample = () => {
         const ctx = canvas.getContext('2d');
@@ -89,6 +94,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const x0 = Math.max(0, (r.left - 24) * dpr), x1 = Math.min(W, (r.right + 24) * dpr);
         let inBand = 0, outBand = 0;
         for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+          if (y > H * 0.88) continue;   // 底部频谱条非歌词内容，不计入带内/带外（2026-12-20）
           const a = d[(y * W + x) * 4 + 3];
           if (a > 12) (y >= y0 && y <= y1 && x >= x0 && x <= x1) ? inBand++ : outBand++;
         }
@@ -109,7 +115,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     const out = r.result.value;
     console.log('E2E_RESULT', JSON.stringify(out));
     const ok = (
-      out.libTracks === 1 && !out.err &&
+      out.libTracks === 3 && !out.err &&
       out.lit1 > 30 && out.lit2 > 30 &&
       out.band && out.band.in > out.band.out &&
       out.litPaused > 0 && out.litClosed === 0 &&

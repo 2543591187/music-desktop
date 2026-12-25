@@ -5441,6 +5441,12 @@
 
   // 行锚点：Range 取主歌词文本节点的精确包围盒（不含翻译子行）
   function lfTextRect(el) {
+    const main = el && el.querySelector('.lyric-main');   // 字符 span 化后主文本在 .lyric-main 里（2026-12-20 逐字点唱改造遗留回归：firstChild 已不是文本节点，粒子全哑）
+    if (main) {
+      const rgM = document.createRange(); rgM.selectNodeContents(main);
+      const rM = rgM.getBoundingClientRect();
+      return (rM.width > 4 && rM.height > 4) ? rM : null;
+    }
     const tn = el && el.firstChild;
     if (!tn || tn.nodeType !== 3) return null;
     const rg = document.createRange(); rg.selectNodeContents(tn);
