@@ -4816,7 +4816,7 @@
   $('#lyricFullClose').onclick = closeLyricFull;
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (STAGE_MODE) return;   // 舞台输出窗不响应 Esc（防误触把投影屏按黑，2026-12-20）
+    if (STAGE_MODE) { if (window.desktop && window.desktop.stageClose) window.desktop.stageClose(); return; }   // 舞台窗 Esc=关窗回主窗（无边框+skipTaskbar 没有别的关闭途径，2026-12-20 审片）
     // 弹窗优先于全屏歌词（2026-12-16；报告弹窗 2026-12-18 置顶）
     const _rptDlg = $('#rptDlg');
     if (_rptDlg && _rptDlg.classList.contains('show')) { _rptDlg.classList.remove('show'); return; }
