@@ -4,6 +4,9 @@
   "version": "1.0.14",
   "description": "音乐集成桌面应用（Electron + iTunes Search API）",
   "main": "main.js",
+  "overrides": {
+    "semver": "7.8.6"
+  },
   "scripts": {
     "start": "electron .",
     "lint": "eslint main.js preload.js mini-preload.js",
