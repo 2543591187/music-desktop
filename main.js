@@ -1272,7 +1272,10 @@ ipcMain.handle('card:save', async (_e, dataUrl, name) => {
 // 本地曲目同名 .lrc 歌词
 ipcMain.handle('lib:read-lrc', (_e, audioPath) => {
   try {
-    return fs.readFileSync(audioPath.replace(/\.[^.]+$/, '.lrc'), 'utf8');
+    const buf = fs.readFileSync(audioPath.replace(/\.[^.]+$/, '.lrc'));
+    // 中文 .lrc 常见 GBK/GB18030 编码：严格 utf8 解码失败回落 gb18030（2026-12-25 详细排查）
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch { try { return new TextDecoder('gb18030').decode(buf); } catch { return buf.toString('utf8'); } }
   } catch { return null; }
 });
 
