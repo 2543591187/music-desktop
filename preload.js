@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
+  stageOpen: () => ipcRenderer.invoke('stage:open'),
+  stageClose: () => ipcRenderer.send('stage:close'),
+  stageSend: (st) => ipcRenderer.send('stage:state', st),
+  onStageState: (cb) => { ipcRenderer.on('stage:push', (_e, st) => cb(st)); },
   minimize: () => ipcRenderer.send('win:minimize'),
   maximize: () => ipcRenderer.send('win:maximize'),
   close: () => ipcRenderer.send('win:close'),

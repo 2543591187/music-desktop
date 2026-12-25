@@ -573,12 +573,18 @@
   #lyricFull.lf-normal .lyric-full-body { display: block; padding: 42vh 6vw; zoom: 1; }   /* zoom 会让 scrollIntoView 居中算错（实测比例=zoom 值），正常模式弃 zoom */
   #lyricFull.lf-normal .lyric-line { display: block; font-size: calc(19px * var(--lfs, 1)); line-height: 1.8; color: rgba(255,255,255,.5); margin: 22px 0; transition: none; }   /* 过渡在 .cur 上永不完结（卡基础值实测），正常模式瞬时切换 */
   #lyricFull.lf-normal #lyricFullBody .lyric-line.cur { color: #fff; font-size: calc(27px * var(--lfs, 1)); line-height: 1.5; text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 10px rgba(0,0,0,.5); }
-  #lyricFull.lf-normal #lfParticles { display: none; }
+  /* 正常模式画布保留：全屏频谱要画（2026-12-20 频谱联动） */
+  /* 逐字点唱（2026-12-20）：当前句未唱到的字暗、唱到的字亮白微光 */
+  #lyricFullBody .lyric-line.cur .ch { color: rgba(255,255,255,.42); transition: color .12s linear; }
+  #lyricFullBody .lyric-line.cur .ch.lit { color: #fff; text-shadow: 0 0 14px rgba(255,255,255,.4); }
   .lyric-full-body .lyric-trans { font-size: 13px; color: rgba(255,255,255,.38); margin-top: 5px; }
   .lyric-full-body .lyric-line.cur .lyric-trans { color: rgba(255,255,255,.62); font-size: 14.5px; }
   .lyric-full-body .lyric-meta { color: rgba(255,255,255,.28); font-size: 13px; }
   .lyric-full-empty { margin: auto; text-align: center; color: var(--muted); font-size: 15px; line-height: 1.9; }
   .lyric-full-empty .big { font-size: 42px; opacity: .3; display: block; margin-bottom: 8px; }
+  /* 舞台输出窗（2026-12-20）：纯歌词画面，隐藏头部按钮与底栏 */
+  body.stage-mode .lyric-full-head { display: none; }
+  body.stage-mode .lf-bar { display: none; }
   .ls-btn { margin-top: 14px; padding: 8px 22px; border-radius: 99px; cursor: pointer; font-size: 13.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: transform .15s, filter .15s; }
   .ls-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
   /* 歌词搜索弹窗（2026-12-16） */
@@ -960,6 +966,7 @@
     <canvas id="lfParticles"></canvas>
     <div class="lyric-full-head">
       <button class="lyric-full-close lf-hbtn" id="lfModeBtn" title="歌词样式：粒子 / 正常">文</button>
+      <button class="lyric-full-close lf-hbtn" id="lfStageBtn" title="舞台输出：投投影/LED 第二屏全屏歌词">投</button>
       <button class="lyric-full-close lf-hbtn" id="lfFontBtn" title="歌词字号：点击切换大小">Aa</button>
       <button class="lyric-full-close lf-hbtn" id="lfSearchBtn" title="搜索 / 更换歌词">词</button>
       <button class="lyric-full-close lf-hbtn" id="lfCardBtn" title="生成歌词卡片">🎴</button>
@@ -4721,7 +4728,7 @@
     const tmap = {};   // 翻译对齐（同小面板逻辑）
     lyricTrans.forEach(x => { if (x.time >= 0) tmap[x.time.toFixed(3)] = x.text; });
     lyricFullBody.innerHTML = lyricLines.map((l, i) =>
-      `<div class="lyric-line${l.time >= 0 ? ' seek' : ''}" data-i="${i}" ${l.time >= 0 ? `data-t="${l.time.toFixed(3)}"` : ''} title="${l.time >= 0 ? '点击跳转到这里' : ''}">${l.time < 0 ? `<span class="lyric-meta">${esc(l.text)}</span>` : esc(l.text) + (tmap[l.time.toFixed(3)] ? `<div class="lyric-trans">${esc(tmap[l.time.toFixed(3)])}</div>` : '')}</div>`
+      `<div class="lyric-line${l.time >= 0 ? ' seek' : ''}" data-i="${i}" ${l.time >= 0 ? `data-t="${l.time.toFixed(3)}"` : ''} title="${l.time >= 0 ? '点击跳转到这里' : ''}">${l.time < 0 ? `<span class="lyric-meta">${esc(l.text)}</span>` : `<span class="lyric-main">${[...l.text].map(c => `<span class="ch">${esc(c)}</span>`).join('')}</span>` + (tmap[l.time.toFixed(3)] ? `<div class="lyric-trans">${esc(tmap[l.time.toFixed(3)])}</div>` : '')}</div>`   // 字符 span 化=逐字点唱（2026-12-20）
     ).join('');
     // 定位到当前句（含歌词偏移）
     const off = t ? lyricOffOf(t) : 0;
@@ -4742,9 +4749,14 @@
       if (tt >= 0 && tt <= cur) idx = i;
     }
     if (idx < 0 || idx === lastLyricFullIdx) return;
+    if (lfMode === 'normal') {   // 间奏空行不抢高亮：保持上一句（2026-12-20）
+      const elT = lyricFullBody.querySelector(`.lyric-line[data-i="${idx}"]`);
+      if (elT && !(elT.textContent || '').trim()) return;
+    }
     lastLyricFullIdx = idx;
     lyricFullBody.querySelectorAll('.lyric-line').forEach(el => {
       el.classList.remove('cur');
+      el.querySelectorAll('.ch.lit').forEach(s => s.classList.remove('lit'));   // 换行清点亮（2026-12-20）
       const d = Math.abs(parseInt(el.dataset.i, 10) - idx);
       if (d > 0) { if (lfMode === 'normal') el.style.opacity = ''; else el.style.opacity = String(Math.max(0.12, 0.45 - (d - 1) * 0.1)); }   // 正常模式暗显靠 CSS 色值，inline opacity 会再乘一层变太暗（2026-12-20）
     });
@@ -4758,6 +4770,25 @@
       } else el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       lfSetLine(el); }   // 粒子从该行发出（2026-11-24）
   }
+
+  /* 逐字点唱（2026-12-20）：行内字符按行间隔插值时间轴，唱到哪亮到哪；两模式通用 */
+  function lfKaraokeTick() {
+    if (!lyricFullOn) return;
+    const cur = lyricFullBody.querySelector('.lyric-line.cur');
+    if (!cur) return;
+    const t0 = parseFloat(cur.dataset.t || '');
+    if (!(t0 >= 0)) return;
+    let t1 = t0 + 8;
+    for (let i = parseInt(cur.dataset.i, 10) + 1; i < lyricLines.length; i++) { if (lyricLines[i].time >= 0) { t1 = lyricLines[i].time; break; } }
+    const span = Math.max(0.8, t1 - t0);
+    const ct = audio.currentTime + lyricOffOf(S.queue[S.currentIndex] || {});
+    const chs = cur.querySelectorAll('.ch');
+    const n = chs.length;
+    if (!n) return;
+    const lit = Math.max(0, Math.min(n, Math.floor(n * (ct - t0) / span)));
+    for (let j = 0; j < n; j++) chs[j].classList.toggle('lit', j < lit);
+  }
+  setInterval(lfKaraokeTick, 120);
 
   function openLyricFull() {
     lyricFullOn = true;
@@ -4812,6 +4843,7 @@
     applyLfs();
     toast('歌词字号：' + LFS_NAMES[lfsIdx]);
   };
+  $('#lfStageBtn').onclick = () => { if (window.desktop && window.desktop.stageOpen) window.desktop.stageOpen(); };
   $('#lfModeBtn').onclick = () => {
     lfMode = lfMode === 'normal' ? 'particle' : 'normal';
     try { localStorage.setItem('mhLfMode', lfMode); } catch {}
@@ -5327,6 +5359,7 @@
   let lfParts = [], lfRaf = null, lfLastTs = 0, lfSrc = null;
   let lfAnchor = { x: 0, y: 0 }, lfTrans = null, lfGlyphOn = false, lfCur = null;
   let lfSettledAt = 0, lfRestFadeAt = 0;
+  let lfSpecBuf = null, lfSpecFill = '';   // 全屏频谱联动（2026-12-20）
   let lfPalette = null, lfPalSrc = '';
   const lfEase = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
@@ -5459,13 +5492,17 @@
     const tr = lfTextRect(el);
     if (!tr) return;
     const cs = getComputedStyle(el);
-    const text = (el.firstChild.textContent || '').trim();
+    const text = ((el.querySelector('.lyric-main') || el).textContent || '').trim();   // span 化后取整行文本（2026-12-20）
     if (!text || text.length > 60) return;
     const px = parseFloat(cs.fontSize) || 31;
     lfCur = { text: text, px: px, weight: cs.fontWeight || 800, family: cs.fontFamily || 'sans-serif' };
     let targets = lfSample(text, px, cs.fontWeight || 800, cs.fontFamily || 'sans-serif');
     if (!targets.length) return;
-    if (targets.length < 150) { setTimeout(() => { if (lyricFullOn) lfGlyphTo(el); }, 600); return; }   // 字体未就绪采样漏：重试一次
+    if (targets.length < 150) {   // 字体未就绪采样漏：最多重试 3 次（原无限 600ms 重试空转，2026-12-20）
+      el.__lfRetry = (el.__lfRetry || 0) + 1;
+      if (el.__lfRetry <= 3) setTimeout(() => { if (lyricFullOn) lfGlyphTo(el); }, 600);
+      return;
+    }
     const pal = lfPalette || lfFallbackPal;
     const ax = tr.left + tr.width / 2, ay = tr.top + tr.height / 2;
     lfAnchor = { x: ax, y: ay };
@@ -5514,6 +5551,7 @@
   function lfParticlesStart() {
     if (!lfCtx || lfNoMotion || lfRaf) return;
     lfResize();
+    try { eqGraphReady(); } catch {}   // 频谱联动：开全屏即建音图拿 analyser（在线源入图实测有信号不静音，2026-12-20）
     lfLastTs = performance.now();
     const stepFn = (ts) => {
       if (!lyricFullOn) { lfRaf = null; return; }
@@ -5532,6 +5570,26 @@
         if (ts - lfTrans.t0 > lfTrans.dur + 400) lfTrans = null;
       }
       lfCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      // 全屏频谱联动（2026-12-20）：底部低饱和频谱条 + bass 能量驱动粒子点径
+      let lfBass = 0;
+      if (eqAnalyser) {
+        if (!lfSpecBuf || lfSpecBuf.length !== eqAnalyser.frequencyBinCount) lfSpecBuf = new Uint8Array(eqAnalyser.frequencyBinCount);
+        eqAnalyser.getByteFrequencyData(lfSpecBuf);
+        for (let bi = 0; bi < 5 && bi < lfSpecBuf.length; bi++) lfBass += lfSpecBuf[bi];
+        lfBass = Math.min(1, (lfBass / (5 * 255)) * 1.7);
+        const W = window.innerWidth, H = window.innerHeight, NS = lfSpecBuf.length;
+        const bw = W / NS;
+        lfSpecFill = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim() || lfSpecFill || '#8ab4ff';
+        lfCtx.save();
+        lfCtx.globalAlpha = 0.14;
+        lfCtx.fillStyle = lfSpecFill;
+        for (let si = 0; si < NS; si++) {
+          const v = lfSpecBuf[si] / 255;
+          const hh = Math.max(2, v * v * H * 0.2);
+          lfCtx.fillRect(si * bw + 1, H - hh, bw - 2, hh);
+        }
+        lfCtx.restore();
+      }
       // 落定度：trans 结束 0.4s 后 0.5s 淡入实字（now 单位=秒）
       const restK = lfSettledAt ? Math.max(0, Math.min(1, (now - lfSettledAt - 0.05) / 0.6)) : 0;   // 光带扫过进度
       if (!lfTrans && !lfSettledAt && lfParts.length) lfSettledAt = now;
@@ -5571,7 +5629,7 @@
         p.fc = (p.fc || 0) + 1;
         if (p.hx === undefined || p.fc % 4 === 0) { p.hx = x; p.hy = y; }
         p.x = x; p.y = y;
-        lfCtx.beginPath(); lfCtx.arc(x, y, p.r * (1 + 0.35 * restK + 1.6 * Math.sqrt(tf)), 0, 6.2832);   // 落定点径胀 0.35（用户验收值）；溶解期胀成雾软边（硬点双影被否，2026-12-20）
+        lfCtx.beginPath(); lfCtx.arc(x, y, p.r * (1 + 0.35 * restK + 1.6 * Math.sqrt(tf)) * (1 + 0.25 * lfBass), 0, 6.2832);   // 落定点径胀 0.35（用户验收值）；溶解期胀成雾软边（硬点双影被否，2026-12-20）；bass 驱动 +25%（2026-12-20）
         lfCtx.fillStyle = 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * tw * (0.95 + 0.05 * restK)).toFixed(3) + ')'; lfCtx.fill();   // 落定全 alpha=边缘实（2026-12-20 锐化）
       }
       // 换行光带扫过（0.6s 左→右，加色低 alpha）
@@ -5610,8 +5668,54 @@
     parts: () => lfParts.length, palette: () => lfPalette,
     setLines: (a) => { lyricLines = a; }, setTrans: (a) => { lyricTrans = a; }, render: renderLyricFull,
     sample: lfSample, textRect: lfTextRect,
+    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length,   // 探针用：读时间/跳时间/行数（2026-12-20）
+    eqBuild: () => { try { return !!eqGraphReady(); } catch (e) { return 'err:' + e.message; } },
+    specSum: () => { if (!eqAnalyser) return -1; const b = new Uint8Array(eqAnalyser.frequencyBinCount); eqAnalyser.getByteFrequencyData(b); let s = 0, m = 0; for (const v of b) { s += v; if (v > m) m = v; } return s + ':' + m; },
     dbg: () => ({ pool: lfParts.length, live: lfParts.filter(p => !p.dead).length, anchor: lfAnchor, trans: !!lfTrans, glyphOn: lfGlyphOn, hasCur: !!lyricFullBody.querySelector('.lyric-line.cur') }),
   };
+
+  /* 舞台歌词输出（2026-12-20）：?stage=1 第二屏全屏歌词窗——静音、时间轴/歌词由主窗 IPC 推送 */
+  const STAGE_MODE = new URLSearchParams(location.search).get('stage') === '1';
+  if (STAGE_MODE) {
+    try { audioA.muted = true; audioB.muted = true; } catch {}   // 舞台窗不出声，防与主窗双播
+    document.body.classList.add('stage-mode');
+    let stageT = 0, stagePlaying = false, stageTrackId = -1;
+    const patchEl = (el) => {
+      Object.defineProperty(el, 'currentTime', { get: () => stageT, set: () => {}, configurable: true });
+      Object.defineProperty(el, 'paused', { get: () => !stagePlaying, configurable: true });
+    };
+    try { patchEl(audioA); patchEl(audioB); } catch {}
+    setInterval(() => { if (stagePlaying) stageT += 0.1; }, 100);
+    lyricFullOn = true;
+    lyricFullEl.classList.add('show');
+    applyLfMode();
+    lfParticlesStart();
+    window.desktop && window.desktop.onStageState && window.desktop.onStageState((st) => {
+      if (!st) return;
+      stagePlaying = !!st.playing;
+      stageT = st.t;
+      if (st.trackId !== stageTrackId) {
+        stageTrackId = st.trackId;
+        lyricLines = st.lines || [];
+        lyricTrans = st.trans || [];
+        lyricFullTitle.textContent = st.name || '';
+        const la = document.getElementById('lfArtist'); if (la) la.textContent = st.artist || '';
+        renderLyricFull();
+      }
+      highlightLyricFull();
+    });
+  } else if (window.desktop && window.desktop.stageSend) {
+    // 主窗：250ms 推送播放状态+歌词给舞台窗
+    setInterval(() => {
+      const t = S.queue[S.currentIndex] || {};
+      window.desktop.stageSend({
+        t: audio.currentTime, playing: !audio.paused,
+        trackId: (S.currentIndex || -1) + ':' + (t.onlineId || t.path || t.trackName || ''),
+        name: t.trackName || '', artist: t.artistName || '',
+        lines: lyricLines, trans: lyricTrans,
+      });
+    }, 250);
+  }
   // 全屏歌词进度条拖拽+点击（2026-12-20 用户报：全屏不能拖进度栏；.lf-bar 原本无任何交互）
   {
     const lb = document.querySelector('#lyricFull .lf-bar');

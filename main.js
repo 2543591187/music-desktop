@@ -545,6 +545,25 @@ ipcMain.handle('mini:toggle', () => {
   return true;
 });
 // 桌面歌词窗口（2026-12-13）：置顶悬浮显示当前歌词行，可拖动，悬停关闭
+// 舞台歌词输出（2026-12-20）：投投影/LED 第二屏的全屏歌词窗（无边框黑底，状态由主窗推送）
+let stageWin = null;
+ipcMain.handle('stage:open', () => {
+  if (stageWin && !stageWin.isDestroyed()) { try { stageWin.focus(); } catch {} return true; }
+  const ds = screen.getAllDisplays();
+  const b = ds.length > 1 ? ds[1].bounds : screen.getPrimaryDisplay().bounds;
+  stageWin = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height,
+    frame: false, backgroundColor: '#000', skipTaskbar: true, show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  stageWin.loadFile(path.join(__dirname, 'index.html'), { query: { stage: '1' } });
+  stageWin.once('ready-to-show', () => { if (stageWin && !stageWin.isDestroyed()) stageWin.show(); });
+  stageWin.on('closed', () => { stageWin = null; });
+  return true;
+});
+ipcMain.on('stage:close', () => { if (stageWin && !stageWin.isDestroyed()) { try { stageWin.close(); } catch {} } });
+ipcMain.on('stage:state', (_e, st) => { if (stageWin && !stageWin.isDestroyed()) { try { stageWin.webContents.send('stage:push', st); } catch {} } });
+
 let lyricWin = null;
 function sendLyric(data) {
   if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.webContents.send('lyric:line', data); } catch {} }
