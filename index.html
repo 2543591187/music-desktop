@@ -4748,7 +4748,9 @@
       const tt = lyricLines[i].time;
       if (tt >= 0 && tt <= cur) idx = i;
     }
-    if (idx < 0 || idx === lastLyricFullIdx) return;
+    if (idx < 0) return;
+    // 同 idx 但 DOM 里没有 .cur（换曲/换歌词重建过 DOM）也要强制重高亮，否则空感到下一句（2026-12-25 审计）
+    if (idx === lastLyricFullIdx && lyricFullBody.querySelector('.lyric-line.cur')) return;
     if (lfMode === 'normal') {   // 间奏空行不抢高亮：保持上一句（2026-12-20）
       const elT = lyricFullBody.querySelector(`.lyric-line[data-i="${idx}"]`);
       if (elT && !(elT.textContent || '').trim()) return;
