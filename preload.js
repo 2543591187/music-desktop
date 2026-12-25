@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('desktop', {
   // QQ 歌单同步（需 QQ 登录；歌单详情免登录）
   qqSync: () => ipcRenderer.invoke('qq:sync-playlists'),
   qqPlaylistTracks: (disstid) => ipcRenderer.invoke('qq:playlist-tracks', disstid),
+  // 免费音乐源（Audius 开放目录，免 key 整曲 MP3）2026-12-25
+  freeSearch: (word, page) => ipcRenderer.invoke('free:search', word, page),
+  freePlayUrl: (id) => ipcRenderer.invoke('free:playurl', id),
   // 登录同步（cookie 仅内存，不落盘）
   authOpen: () => ipcRenderer.invoke('auth:open'),
   authStatus: () => ipcRenderer.invoke('auth:status'),

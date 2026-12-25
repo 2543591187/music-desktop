@@ -1363,6 +1363,31 @@ ipcMain.handle('qq:playurl', async (_e, mid) => {
     return (sip || 'https://ws.stream.qqmusic.qq.com/') + m.purl;
   } catch (e) { console.log('[qq:playurl] failed mid=' + mid + ':', e.message); return null; }
 });
+/* ---- 免费音乐源（Audius 开放目录：免 key、社区节点、整曲 MP3 302 签名直链）2026-12-25 ---- */
+const AUDIUS_APP = 'MusicHub';
+ipcMain.handle('free:search', async (_e, word, page) => {
+  try {
+    const limit = 50;
+    const offset = (Math.max(1, page | 0) - 1) * limit;
+    const j = await netJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(word)}&app_name=${AUDIUS_APP}&limit=${limit}&offset=${offset}`);
+    const list = (j.data || []).filter(t => t && t.id && t.is_streamable);
+    const tracks = list.map(t => ({
+      source: 'free',
+      onlineId: String(t.id),
+      trackName: t.title || '',
+      artistName: (t.user && t.user.name) || '',
+      collectionName: '',
+      duration: t.duration || 0,
+      cover: (t.artwork && (t.artwork['480x480'] || t.artwork['150x150'])) || '',
+    })).filter(t => t.onlineId && t.trackName);
+    // Audius 不返总数：按「本页满 → 还有更多」近似，渲染层 hasMore 逻辑兼容
+    return { tracks, total: tracks.length ? offset + tracks.length + 1 : 0 };
+  } catch (e) { console.log('[free:search] failed:', e.message); return { tracks: [], total: 0 }; }
+});
+ipcMain.handle('free:playurl', async (_e, id) => {
+  // stream 端点 302 到签名节点地址，audio 元素自动跟随 → 直接回入口 URL
+  return `https://api.audius.co/v1/tracks/${encodeURIComponent(String(id || ''))}/stream?app_name=${AUDIUS_APP}`;
+});
 // 歌词：qijieya 代理（QQ 官方直连歌词接口已限流）
 ipcMain.handle('qq:lyric', async (_e, mid) => {
   try {

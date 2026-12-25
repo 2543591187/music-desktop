@@ -815,6 +815,7 @@
       <div class="src-toggle">
         <button class="src-btn active" data-src="ne">网易云音乐</button>
         <button class="src-btn" data-src="qq">QQ 音乐</button>
+        <button class="src-btn" data-src="free">免费音乐</button>
       </div>
 
       <nav class="nav">
@@ -3379,7 +3380,7 @@
   async function resolvePlayUrl(t) {
     const tryOne = async (src, id) => {
       try {
-        return src === 'qq' ? await window.desktop.qqPlayUrl(id) : await window.desktop.netPlayUrl(id);
+        return src === 'qq' ? await window.desktop.qqPlayUrl(id) : src === 'free' ? await window.desktop.freePlayUrl(id) : await window.desktop.netPlayUrl(id);
       } catch { return null; }
     };
     let url = await tryOne(t.source, t.onlineId);
@@ -5801,7 +5802,7 @@
   const PAGE_SIZE = 50;
   let src = localStorage.getItem('mh_src') || 'ne';   // 'ne' 网易云 | 'qq' QQ 音乐
   function setSrc(s) {
-    src = (s === 'qq') ? 'qq' : 'ne';
+    src = (s === 'qq' || s === 'free') ? s : 'ne';
     localStorage.setItem('mh_src', src);
     document.querySelectorAll('.src-btn').forEach(b => b.classList.toggle('active', b.dataset.src === src));
   }
@@ -5934,11 +5935,12 @@
     S._searching = !loadMore;
     if (!loadMore) { root.innerHTML = ''; $('#emptyBox').style.display = 'none'; S.results = []; }
     try {
-      const artistP = (src !== 'qq' && !loadMore && window.desktop.netArtists)
+      const artistP = (src === 'ne' && !loadMore && window.desktop.netArtists)
         ? window.desktop.netArtists(q, 8).catch(() => ({ artists: [], total: 0 }))
         : null;
       let res;
       if (src === 'qq') res = await window.desktop.qqSearch(q, S.page);
+      else if (src === 'free') res = await window.desktop.freeSearch(q, S.page);
       else res = await window.desktop.netSearch(q, S.page, PAGE_SIZE);
       if (artistP) S.artists = (await artistP).artists || [];   // 艺人搜索（2026-10-25）
       else S.artists = [];
