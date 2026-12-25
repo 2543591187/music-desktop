@@ -1623,7 +1623,7 @@
           : ''}</span>
         ${local
           ? '<div class="cover local-ic"></div>'
-          : `<img class="cover" src="${(t.artworkUrl100 || t.cover || '').replace('100x100','200x200')}" loading="lazy" alt="" draggable="false" onerror="this.style.visibility='hidden'">`}
+          : `<img class="cover" src="${esc((t.artworkUrl100 || t.cover || '').replace('100x100','200x200'))}" loading="lazy" alt="" draggable="false" onerror="this.style.visibility='hidden'">`}
         <div class="t-name" title="${esc(t.trackName)}">${esc(t.trackName)}</div>
         <div class="t-artist">${local ? (t.artistName ? esc(t.artistName) : '本地文件') : (t.artistIds && t.artistIds[0] ? '<span class="artist-link" data-act="artist">' + esc(t.artistName || '') + '</span>' : esc(t.artistName || ''))}</div>
         <div class="t-album">${local ? (t.album ? esc(t.album) : (t.folder ? esc(t.folder) : '本地')) : (t.collectionName ? `<span class="album-link" data-act="album" title="查看专辑">${esc(t.collectionName)}</span>` : '')}${extra.dup ? '<span class="dup-badge" title="疑似重复文件">重复</span>' : ''}</div>
@@ -1885,7 +1885,7 @@
           S.artists.forEach(a => {
             const c = document.createElement('span');
             c.className = 'chip artist-chip';
-            c.innerHTML = (a.avatar ? `<img src="${a.avatar}" onerror="this.style.display='none'">` : '') + esc(a.name);
+            c.innerHTML = (a.avatar ? `<img src="${esc(a.avatar)}" onerror="this.style.display='none'">` : '') + esc(a.name);
             c.onclick = () => openArtist(a);
             aRow.appendChild(c);
           });
@@ -1927,7 +1927,7 @@
       const head = document.createElement('div');
       head.className = 'artist-head';
       head.innerHTML = (S.artist && S.artist.avatar
-        ? `<img src="${S.artist.avatar}" onerror="this.style.display='none'">`
+        ? `<img src="${esc(S.artist.avatar)}" onerror="this.style.display='none'">`
         : '<span class="av"></span>')
         + `<div class="ah-meta"><b>${esc((S.artist && S.artist.name) || '')}</b></div><button class="ah-back" id="artistBack">← 返回搜索结果</button>`;
       root.appendChild(head);
@@ -2166,7 +2166,7 @@
         const banner = document.createElement('div');
         banner.className = 'now-playing-banner ' + (audio.paused ? 'paused' : '');
         const coverHtml = coverOf(cur)
-          ? `<img src="${cur.artworkUrl100 ? art(cur) : coverOf(cur).replace('100x100', '600x600')}" onerror="this.style.visibility='hidden'" alt="">`
+          ? `<img src="${esc(cur.artworkUrl100 ? art(cur) : coverOf(cur).replace('100x100', '600x600'))}" onerror="this.style.visibility='hidden'" alt="">`
           : '<div class="cover local-ic" style="width:74px;height:74px;font-size:28px"></div>';
         banner.innerHTML = `
           ${coverHtml}
