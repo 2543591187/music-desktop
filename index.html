@@ -6093,7 +6093,7 @@
         S.view = 'library';
         document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'library'));
         render();
-        toast('已导入 ' + res.added + ' 个文件' + (res.failed ? '×' + res.failed + ' 个失败）' : ''), res.failed ? 'err' : 'ok');
+        toast('已导入 ' + res.added + ' 个文件' + (res.failed ? '（' + res.failed + ' 个失败）' : ''), res.failed ? 'err' : 'ok');
       };
       const bLib = m.querySelector('#dropToLib');
       if (bLib) bLib.onclick = () => doImport(S.libDir);
