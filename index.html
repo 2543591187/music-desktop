@@ -1143,7 +1143,7 @@
   }
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const fmt = (sec) => { sec = Math.max(0, Math.floor(sec||0)); return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0'); };
+  const fmt = (sec) => { if (!isFinite(sec)) return '--:--'; sec = Math.max(0, Math.floor(sec||0)); return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0'); };
   const art = (t, px=600) => (t.artworkUrl100 || '').replace('100x100', px+'x'+px);
 
   /* ---------- 标题栏---------- */
@@ -3940,7 +3940,7 @@
   {
     const pb = $('#progBar');
     let scrubbing = false;
-    const fmt = (sec) => Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
+    const fmt = (sec) => { if (!isFinite(sec)) return '--:--'; return Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0'); };
     const seekTo = (e) => {
       if (!audio.duration) return;
       const r = pb.getBoundingClientRect();
