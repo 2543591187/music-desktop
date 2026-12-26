@@ -5981,6 +5981,7 @@
     sugTimer = setTimeout(() => fetchSug(e.target.value), 320);
   });
   $('#searchInput').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;   // IME 组合中：回车=选候选词、方向键=翻候选，不触发搜索/导航（2026-12-26 审计）
     const sugOpen = sugItems.length > 0;
     if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
