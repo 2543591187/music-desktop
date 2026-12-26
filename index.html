@@ -1724,7 +1724,7 @@
       const row = [t.trackName, t.artistName, t.collectionName, t.duration ? (t.duration / 1000).toFixed(0) : '', t.onlineId || ''];
       csv += row.map(v => '"' + String(v || '').replace(/"/g, '""') + '"').join(',') + '\n';
     });
-    downloadFile(filename, csv, 'text/csv;charset=utf-8');
+    downloadFile(filename, '\ufeff' + csv, 'text/csv;charset=utf-8');   // BOM：中文 Excel 直开不乱码（2026-12-26 审计）
     toast('📤 歌单已导出为 CSV');
   }
   function exportPlaylistAsM3U(playlist, filename) {
