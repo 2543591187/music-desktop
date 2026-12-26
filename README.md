@@ -12,12 +12,17 @@ Electron 桌面应用，深色玻璃拟态界面，单文件渲染层，零 API 
 
 ## 功能
 - 🔍 搜索（中英文均可，自动防抖 450ms）
-- ▶️ 发现音乐：网易云**整首在线播放**（免 key），每页 50 首 + 「加载更多」分页（官方 API，真分页无重叠）
+- ▶️ 三套在线源 + 本地库：
+  - **网易云**（默认，免 key）：整首在线播放，每页 50 首 + 「加载更多」真分页
+  - **QQ 音乐**：扫码登录解锁会员曲库，整首播放（登录态本地保存）
+  - **免费音乐（Audius）**：免 key 开放目录，整曲 MP3（独立/电子/嘻哈为主）
+  - **本地音乐**：选文件夹整首播放（mp3/flac/m4a/aac/ogg/wav/opus/wma，递归子目录）
 - ▶️ 全部播放：一键把当前列表整页放进队列并从第一首连播
-- 📜 歌词：点击播放条「歌词」按钮，面板随进度实时高亮（在线歌走网易云 LRC，本地歌读同名 .lrc）
-- 💿 本地音乐：选一个文件夹即可**整首播放、可拖动进度**（mp3/flac/m4a/aac/ogg/wav/opus/wma，递归子目录）
-- 🎧 队列管理 + 自动切歌 + 随机/重复
-- 💗 收藏（localStorage 持久化，本地与在线均可收藏）
+- 📜 歌词：浮层歌词 + 全屏歌词（**粒子**/正常双模式、**逐字点唱**、底部频谱联动）
+- 🎤 舞台输出：全屏头部「投」→ 第二屏无边框黑底歌词窗（同步主窗、自身静音、Esc 关窗）
+- 💿 本地库管理：批量导入（文本/文件）、标签编辑（写回文件、改前备份）、评分、下载、封面
+- 🎧 队列管理 + 自动切歌 + 随机/重复 + 定时停止 + 闹钟
+- 💗 收藏/播放历史/收听统计（localStorage 持久化）
 - ⌨️ 快捷键：空格=播放/暂停，Ctrl+←/→=切歌，F11=全屏
 
 ## 运行
@@ -33,10 +38,10 @@ npm start          # 或双击 启动.bat
 - `index.html` — 全部 UI + 逻辑（搜索/播放/全部播放/队列/收藏/本地库/歌词面板）
 
 ## 技术说明
-- 发现音乐搜索: `https://music.163.com/api/search/get?s=...&limit=50&offset=...`（网易云官方 API，真分页）
-- 封面: `https://music.163.com/api/song/detail?ids=[...]` 批量一次取整页专辑封面
-- 整曲播放: `https://api.qijieya.cn/meting/?type=song&id=...` → 302 到网易云 CDN 整曲 mp3，`<audio>` 流式播放（主进程解析 Location 地址）
-- 在线歌词: `https://api.vkeys.cn/v2/music/netease/lyric?id=...`（LRC 格式）
-- 本地歌词: 音频同目录同名 `.lrc` 文件
+- 网易云搜索: `https://music.163.com/api/search/get?s=...&limit=50&offset=...`（真分页）；封面批量 `/api/song/detail?ids=[...]`
+- QQ 音乐: `u.y.qq.com`  CGI（search/music.u.pc.fcg.playurl 等），扫码登录 v3（qq.com 域 cookie 作用域）
+- 免费源: Audius `api.audius.co/v1/tracks/search` + `/tracks/{id}/stream`（302 签名节点 → 整曲 MP3，免 key，需自报 app_name）
+- 在线歌词: 网易云 LRC（`api.vkeys.cn` 中转）；本地歌词读同名 `.lrc`（utf8 失败回落 gb18030）
+- 安全基线：全窗口 contextIsolation + nodeIntegration=false；远程 URL 一律 esc() 后入 DOM
 - 本地音频: `file://` 源播放本地文件（同源，支持整首 + 拖动进度）
 - 整曲地址经第三方解析代理提供，仅供学习/个人使用，版权归各平台与原作者
