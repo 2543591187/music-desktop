@@ -3965,19 +3965,28 @@
   }
 
   const _v0 = localStorage.getItem('mh_vol');
-  if (_v0 !== null) { $('#volume').value = _v0; audio.volume = _v0 / 100; }
+  const _vL = parseFloat(localStorage.getItem('mh_lastvol'));
+  // 2026-12-26 审计：恢复值校验（坏 localStorage 不再把 volume 设成 NaN 抛错）+ 静音态可恢复（_lastVol 有底）
+  if (_v0 !== null && isFinite(parseFloat(_v0))) {
+    const _c = Math.max(0, Math.min(100, parseFloat(_v0)));
+    $('#volume').value = String(_c); audio.volume = _c / 100;
+    S._lastVol = (isFinite(_vL) && _vL > 0) ? String(Math.min(100, _vL)) : (_c > 0 ? String(_c) : '50');
+  } else {
+    S._lastVol = '50';
+  }
   let _volTimer = null, _volPending = null;
   $('#volume').addEventListener('input', (e) => {
     audio.volume = e.target.value / 100;   // 音量即时生效
     _volPending = e.target.value;
     if (_volTimer) return;   // 拖拽中不写盘
-    _volTimer = setTimeout(() => { _volTimer = null; try { localStorage.setItem('mh_vol', _volPending); } catch {} }, 400);
+    _volTimer = setTimeout(() => { _volTimer = null; try { localStorage.setItem('mh_vol', _volPending); if (+_volPending > 0) localStorage.setItem('mh_lastvol', _volPending); } catch {} }, 400);
   });
   $('#muteBtn').onclick = () => {
     const v = $('#volume');
     S._lastVol = S._lastVol || v.value;
     v.value = v.value ? 0 : S._lastVol;
     audio.volume = v.value / 100;
+    try { localStorage.setItem('mh_vol', v.value); } catch {}   // 静音态也持久化（重启不丢）
   };
   $('#playBtn').onclick = togglePlay;
   $('#nextBtn').onclick = () => step(1);
