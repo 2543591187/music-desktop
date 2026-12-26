@@ -90,6 +90,10 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       out.cur = await ev2('!!document.querySelector("#lyricFullBody .lyric-line.cur")');
       if (out.cur) { out.curAt = t; break; }
     }
+    // 逐字点唱回归（2026-12-26）：cur 命中后主窗当前行 lit 字数应 >0（播放行进中）
+    await ev('window.__lf.open(); 1'); await sleep(900);   // 主窗全屏需先打开（本套件原只开舞台）
+    await ev('window.__lf.seek(' + (out.curAt + 1.0) + '); 1'); await sleep(500);   // 套件不真播：seek 推进 1s 让 lit 离开行首
+    out.karaokeLit = await ev('(() => { const l = document.querySelector("#lyricFullBody .lyric-line.cur"); return l ? l.querySelectorAll(".ch.lit").length : -1; })()');
     // 模式跟随：主窗切模式 → 舞台跟
     await ev('document.getElementById("lfModeBtn").click(); 1');
     await sleep(1500);
@@ -111,7 +115,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     console.log('E2E_RESULT', JSON.stringify(out));
     const ok = (
       out.stageMode === true && out.ctrlsHidden === true && out.headHidden === true &&
-      out.lines > 0 && out.cur === true && out.modeFollow === true && out.escClosed === true
+      out.lines > 0 && out.cur === true && out.modeFollow === true && out.escClosed === true &&
+      out.karaokeLit > 0
     );
     console.log('E2E_PASS', ok);
     ws.close(); ws2.close();

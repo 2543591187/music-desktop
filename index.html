@@ -1733,7 +1733,7 @@
     playlist.tracks.forEach(t => {
       const dur = t.duration ? Math.floor(t.duration / 1000) : 0;
       m3u += '#EXTINF:' + dur + ',' + (t.trackName || '未知') + ' - ' + (t.artistName || '未知艺人') + '\n';
-      if (t.onlineId) m3u += 'https://music.163.com/api/song/length?id=' + t.onlineId + '\n';
+      if (t.onlineId) m3u += '# 在线曲目（仅 MusicHub 内可播）: ' + (t.trackName || '未知') + ' - ' + (t.artistName || '未知艺人') + '\n';   // 2026-12-26 审计：原写 netease api url 非可播地址，播放器必报错；改注释行
       else if (t.path) m3u += t.path.replace(/\\/g, '/') + '\n';
     });
     downloadFile(filename, m3u, 'audio/x-mpegurl');
