@@ -4483,7 +4483,7 @@
      下次播放直接命中不再联网。key：在线歌 id:onlineId，本地歌 q:歌名|歌手 ---------- */
   function lyricKey(t) {
     if (!t) return '';
-    return t.onlineId ? 'id:' + t.onlineId : 'q:' + String(t.trackName || '') + '|' + String(t.artistName || '');
+    return t.onlineId ? (t.source || 'ne') + ':id:' + t.onlineId : 'q:' + String(t.trackName || '') + '|' + String(t.artistName || '');   // 2026-12-26 审计：加源前缀防 ne/qq 数字 ID 撞号拿错歌词（旧缓存键失效自动重拉一次，缓存属一次性数据无迁移成本）
   }
   function lyricCacheGet(t) {
     try { const c = JSON.parse(localStorage.getItem('mh_lyric_cache') || '{}'); return c[lyricKey(t)] || null; } catch { return null; }
@@ -5916,9 +5916,11 @@
     render();
   }
 
+  let _searchSeq = 0;
   async function doSearch(q, loadMore = false) {
     q = (q || '').trim();
     if (!q) return;
+    const my = ++_searchSeq;   // 请求序号：快打字/切页时旧响应作废（2026-12-26 审计）
     $('#searchInput').value = q;
     if (!loadMore) { S.page = 1; S.total = 0; }
     S.lastQuery = q;
@@ -5942,6 +5944,7 @@
       if (src === 'qq') res = await window.desktop.qqSearch(q, S.page);
       else if (src === 'free') res = await window.desktop.freeSearch(q, S.page);
       else res = await window.desktop.netSearch(q, S.page, PAGE_SIZE);
+      if (my !== _searchSeq) return;   // 已有更新的搜索发出：旧响应作废（2026-12-26 审计）
       if (artistP) S.artists = (await artistP).artists || [];   // 艺人搜索（2026-10-25）
       else S.artists = [];
       const { tracks, total } = res;
@@ -5953,10 +5956,10 @@
       if (S.hasMore) S.page++;
     } catch (e) {
       console.log('[search] failed:', e.message);
+      if (my !== _searchSeq) return;   // 旧请求失败不清空新结果（2026-12-26 审计）
       if (!loadMore) S.results = [];
     } finally {
-      $('#loader').style.display = 'none';
-      S._searching = false;
+      if (my === _searchSeq) { $('#loader').style.display = 'none'; S._searching = false; }   // 旧请求不碰 loading 态（2026-12-26 审计）
     }
     render();
   }

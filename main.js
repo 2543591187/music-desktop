@@ -981,6 +981,7 @@ ipcMain.handle('net:search', async (_e, word, page, num) => {
     const total = (j.result && j.result.songCount) || songs.length;
     const coverMap = await batchCover(songs.map(s => s.id));
     const tracks = songs.map(it => ({
+      source: 'ne',
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
@@ -1019,6 +1020,7 @@ ipcMain.handle('net:artist-songs', async (_e, artistId, artistName, limit) => {
     const top = songs.slice(0, limit || 30);
     const coverMap = await batchCover(top.map(s => s.id));
     const tracks = top.map(it => ({
+      source: 'ne',
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
@@ -1051,6 +1053,7 @@ ipcMain.handle('net:playlist-tracks', async (_e, id) => {
     const j = await netJson('https://music.163.com/api/playlist/detail?id=' + encodeURIComponent(String(id)));
     const pl = j.result || {};
     const tracks = (pl.tracks || []).map(it => ({
+      source: 'ne',
       onlineId: String(it.id),
       trackName: it.name || '',
       artistName: (it.artists || []).map(a => a.name).join('/'),
@@ -1147,6 +1150,7 @@ ipcMain.handle('net:import', async (_e, text) => {
     } catch (e) { console.log('[net:import] search failed for ' + JSON.stringify(q) + ':', e.message); }
     if (!best) return null;
     return {
+      source: 'ne',
       onlineId: String(best.id),
       trackName: best.name || '',
       artistName: (best.artists || []).map(a => a.name).join('/'),
