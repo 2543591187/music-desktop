@@ -203,12 +203,22 @@ function createWindow() {
   // 恢复上次窗口位置/大小（2026-10-21）
   const ws = loadWinState();
   if (ws && ws.bounds && ws.bounds.width >= 940 && ws.bounds.height >= 600) {
-    try {
-      win.setBounds(ws.bounds);
-      lastNormalBounds = ws.bounds;
-      _wsLog('RESTORED -> ' + JSON.stringify(ws.bounds) + ' maxed=' + ws.maximized);
-      if (ws.maximized) setTimeout(() => { try { win.maximize(); } catch {} }, 400);
-    } catch {}
+    // 位置校验：存过的 bounds 须与至少一块当前显示器相交，否则丢弃（2026-12-26 审计：副屏/投影拔掉后重启窗口会丢到屏幕外不可见）
+    const onScreen = screen.getAllDisplays().some(d => {
+      const b = d.bounds;
+      return !(ws.bounds.x + ws.bounds.width <= b.x || ws.bounds.x >= b.x + b.width ||
+               ws.bounds.y + ws.bounds.height <= b.y || ws.bounds.y >= b.y + b.height);
+    });
+    if (onScreen) {
+      try {
+        win.setBounds(ws.bounds);
+        lastNormalBounds = ws.bounds;
+        _wsLog('RESTORED -> ' + JSON.stringify(ws.bounds) + ' maxed=' + ws.maximized);
+        if (ws.maximized) setTimeout(() => { try { win.maximize(); } catch {} }, 400);
+      } catch {}
+    } else {
+      _wsLog('RESTORED skipped: bounds off all displays');
+    }
   }
   win.on('resize', () => scheduleWinSave());
   win.on('move', () => scheduleWinSave());
