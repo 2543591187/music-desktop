@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld('desktop', {
   // 免费音乐源（Audius 开放目录，免 key 整曲 MP3）2026-12-25
   freeSearch: (word, page) => ipcRenderer.invoke('free:search', word, page),
   freePlayUrl: (id) => ipcRenderer.invoke('free:playurl', id),
+  // 酷我解析源（oiapi.net，2026-12-29）：关键词→播放地址，解 VIP 锁定曲目（源兜底用）
+  kwResolve: (word, quality) => ipcRenderer.invoke('kw:resolve', word, quality),
   // 登录同步（cookie 仅内存，不落盘）
   authOpen: () => ipcRenderer.invoke('auth:open'),
   authStatus: () => ipcRenderer.invoke('auth:status'),

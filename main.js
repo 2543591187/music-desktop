@@ -1523,6 +1523,50 @@ ipcMain.handle('free:playurl', async (_e, id) => {
   // stream 端点 302 到签名节点地址，audio 元素自动跟随 → 直接回入口 URL
   return `https://api.audius.co/v1/tracks/${encodeURIComponent(String(id || ''))}/stream?app_name=${AUDIUS_APP}`;
 });
+/* ---- 酷我解析源（oiapi.net，2026-12-29）：关键词搜索+播放地址一体，免 key、免登录。
+   实测能解 QQ/网易 VIP 锁定的周杰伦曲目（《断了的弦》《七里香》《晴天》返回可播 FLAC/MP3 签名直链）。
+   作为源兜底的一环：free 搬运曲节点已死时，酷我解析往往能给出可播版本。 ---- */
+ipcMain.handle('kw:resolve', async (_e, word, quality) => {
+  const https = require('https');
+  const br = quality || '320k';
+  const url = `https://oiapi.net/api/Kuwo?msg=${encodeURIComponent(String(word || ''))}&br=${encodeURIComponent(br)}&n=1`;
+  // 用 Node https 模块新建连接拉取（与全局 fetch 等效）。注：oiapi 对个别查询串（如「歌名 歌手」词序）会返回
+  // code=-2，换「歌手 歌名」词序常能解——词序重试在渲染层 sourceFallback 里做（2026-12-29 实测《断了的弦》）。
+  const getBody = (u) => new Promise((resolve, reject) => {
+    const req = https.get(u, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }, timeout: 15000 }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: data }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+  let lastCode = '';
+  // oiapi 公共接口偶发 code!=1（搜索后端抖动/限流），重试退避最多 3 次
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { body } = await getBody(url);
+      let j = null;
+      try { j = JSON.parse(body); } catch { j = null; }
+      lastCode = j && j.code != null ? String(j.code) : 'parse_err';
+      if (j && j.code === 1 && j.data && j.data.url) {
+        return {
+          source: 'kw',
+          onlineId: String(j.data.rid || j.data.id || ''),
+          trackName: j.data.song || '',
+          artistName: j.data.singer || '',
+          cover: j.data.picture || '',
+          url: j.data.url,
+          format: j.data.format || '',
+          bitrate: j.data.bitrate || '',
+        };
+      }
+    } catch (e) { /* 网络抖动，进入重试 */ }
+    if (attempt < 2) await new Promise(res => setTimeout(res, 1500));
+  }
+  console.log('[kw:resolve] 3 次均未取到可播地址 word=' + word + ' lastCode=' + lastCode);
+  return null;
+});
 // 歌词：qijieya 代理（QQ 官方直连歌词接口已限流）
 ipcMain.handle('qq:lyric', async (_e, mid) => {
   try {
