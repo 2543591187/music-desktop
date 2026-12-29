@@ -555,6 +555,9 @@
   /* 落定实字回归（2026-12-20 用户：还不够清晰→落定只留干净发光字，粒子只做换行重组） */
   .lyric-full-body .lyric-line.cur { transition: color .55s cubic-bezier(.22,1,.36,1), text-shadow .55s cubic-bezier(.22,1,.36,1); }
   #lyricFull.lf-glyph-on.lf-rest-on .lyric-full-body .lyric-line.cur { color: #fff; text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 50%, transparent), 0 2px 14px rgba(0,0,0,.5); animation: lf-focus-in .5s ease-out; }
+  /* 2026-12-29：粒子形成期隐藏逐字 span——上一条规则只让父 div 透明，.ch 自带 color（暗白/点亮白+辉光）会漏出，
+     实字与在飞的粒子错位重叠 = 文字重影（违背 2026-12-20「硬边双影被否」的设计意图）。:not(.lf-rest-on) 保证落定后 karaoke 逐字点亮恢复。 */
+  #lyricFull.lf-glyph-on:not(.lf-rest-on) .lyric-full-body .lyric-line.cur .ch { color: transparent; text-shadow: none; }
   /* 粒子→实字聚焦淡入（2026-12-20 用户：交接更自然）：blur→0 像镜头对焦 */
   @keyframes lf-focus-in { from { filter: blur(3px); } to { filter: blur(0); } }
   /* 全屏歌词只展示当前行（2026-12-20 用户要求）：其余行隐藏，单行垂直居中 */
