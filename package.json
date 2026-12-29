@@ -2,14 +2,20 @@
   "name": "music-hub-desktop",
   "productName": "音集 MusicHub",
   "version": "1.0.16",
-  "description": "音乐集成桌面应用（Electron + iTunes Search API）",
+  "description": "音乐集成桌面应用（网易云/QQ音乐/Audius/本地音乐库，Electron）",
   "main": "main.js",
+  "license": "MIT",
+  "author": "2543591187",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/2543591187/music-desktop.git"
+  },
   "overrides": {
     "semver": "7.8.6"
   },
   "scripts": {
     "start": "electron .",
-    "lint": "eslint main.js preload.js mini-preload.js",
+    "lint": "eslint main.js preload.js mini-preload.js app.js",
     "dist": "electron-builder --win nsis"
   },
   "build": {
@@ -27,6 +33,8 @@
       "mini.html",
       "lyric.html",
       "lyric-preload.js",
+      "app.js",
+      "styles.css",
       "icon.ico",
       "icon_256.png",
       "tray-icon.png",

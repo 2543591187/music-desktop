@@ -59,6 +59,9 @@ contextBridge.exposeInMainWorld('desktop', {
   onQrRestore: (cb) => ipcRenderer.on('auth:qr-restore', (_e) => cb()),
   onQrState: (cb) => ipcRenderer.on('auth:qr-state', (_e, d) => cb(d && d.state)),
   readLrc: (p) => ipcRenderer.invoke('lib:read-lrc', p),
+  // 歌词文件缓存（2026-12-29）：从渲染层 localStorage 迁出，主进程管 userData/lyric-cache.json
+  lyricCacheGet: (key) => ipcRenderer.invoke('lyricCache:get', key),
+  lyricCacheSet: (key, v) => ipcRenderer.invoke('lyricCache:set', key, v),
   // 下载到本地（2026-10-21）
   pickDownloadDir: () => ipcRenderer.invoke('dir:pick'),
   pickImage: () => ipcRenderer.invoke('file:pick-image'),   // 歌单封面（2026-12-10）

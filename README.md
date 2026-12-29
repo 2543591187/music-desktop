@@ -1,6 +1,6 @@
 # 音集 MusicHub — 桌面音乐应用
 
-Electron 桌面应用，深色玻璃拟态界面，单文件渲染层，零 API 密钥。
+Electron 桌面应用，深色玻璃拟态界面，零 API 密钥。
 
 ## 界面
 - 自绘无边框标题栏（最小化 / 最大化 / 关闭）
@@ -35,13 +35,19 @@ npm start          # 或双击 启动.bat
 ## 结构
 - `main.js` — Electron 主进程（无边框窗口、IPC 窗口控制、本地音乐扫描、网易云在线整曲 IPC）
 - `preload.js` — contextBridge 暴露窗口控制 + 本地音乐库 + 网易云在线整曲（netSearch/netPlayUrl/netLyric）
-- `index.html` — 全部 UI + 逻辑（搜索/播放/全部播放/队列/收藏/本地库/歌词面板）
+- `index.html` — 页面骨架（UI 结构；样式/脚本自 2026-12-29 起外置）
+- `app.js` — 全部渲染层逻辑（搜索/播放/全部播放/队列/收藏/本地库/歌词面板），纳入 eslint 门禁
+- `styles.css` — 全部样式
 
 ## 技术说明
 - 网易云搜索: `https://music.163.com/api/search/get?s=...&limit=50&offset=...`（真分页）；封面批量 `/api/song/detail?ids=[...]`
 - QQ 音乐: `u.y.qq.com`  CGI（search/music.u.pc.fcg.playurl 等），扫码登录 v3（qq.com 域 cookie 作用域）
 - 免费源: Audius `api.audius.co/v1/tracks/search` + `/tracks/{id}/stream`（302 签名节点 → 整曲 MP3，免 key，需自报 app_name）
 - 在线歌词: 网易云 LRC（`api.vkeys.cn` 中转）；本地歌词读同名 `.lrc`（utf8 失败回落 gb18030）
-- 安全基线：全窗口 contextIsolation + nodeIntegration=false；远程 URL 一律 esc() 后入 DOM
+- 安全基线：全窗口 contextIsolation + nodeIntegration=false；远程 URL 一律 esc() 后入 DOM；窗内导航拦截（登录抽屉仅放行 163/qq 域）；权限请求一律拒绝；出网请求统一 fetchT 超时（默认 15s）
+- 缓存：搜索短缓存（3min/80 条）+ 歌词文件缓存（userData/lyric-cache.json，600 条上限）
 - 本地音频: `file://` 源播放本地文件（同源，支持整首 + 拖动进度）
 - 整曲地址经第三方解析代理提供，仅供学习/个人使用，版权归各平台与原作者
+
+## 发版（CI 自动）
+推 `v*` 标签触发 `.github/workflows/desktop-release.yml`：windows-latest 上 `npm ci` → electron-builder 打 NSIS 包 → 自动发布到 GitHub Release（含 `latest.yml`/blockmap，electron-updater 依赖）。手动 dispatch 只构建不发布。
