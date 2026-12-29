@@ -1,7 +1,7 @@
 {
   "name": "music-hub-desktop",
   "productName": "音集 MusicHub",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "音乐集成桌面应用（网易云/QQ音乐/Audius/本地音乐库，Electron）",
   "main": "main.js",
   "license": "MIT",
