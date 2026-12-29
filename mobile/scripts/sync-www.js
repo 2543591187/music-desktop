@@ -27,6 +27,16 @@ if (!/name="viewport"/i.test(html)) {
 // 1.5 移动端 CSS（M2）：复制 mobile.css → www/ 并注入 <link>（规则全部限定 html.mh-mobile）
 fs.mkdirSync(wwwDir, { recursive: true });
 fs.copyFileSync(path.join(__dirname, 'mobile.css'), path.join(wwwDir, 'mobile.css'));
+// 1.6 桌面版外置资产（2026-12-29 外置化：styles.css/app.js 从 index.html 拆出）：
+//     必须同步复制进 www/，否则安卓 WebView 引用缺失文件整页裸奔。
+//     文件不存在则跳过（兼容旧内联版桌面源）。
+for (const f of ['styles.css', 'app.js']) {
+  const src = path.join(desktopRoot, f);
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, path.join(wwwDir, f));
+    console.log('SYNC OK: copied', f);
+  }
+}
 if (!html.includes('mobile.css')) {
   const CSS_LINK = '<link rel="stylesheet" href="mobile.css">';
   html = /name="viewport"/i.test(html)
@@ -47,11 +57,17 @@ esbuild.buildSync({
   logLevel: 'info',
 });
 
-// 3. 注入 adapter（index.html 只有一个内联 <script>，替换第一处即命中）
-const marker = '<script>';
+// 3. 注入 adapter（须在 app.js 之前执行：app.js 依赖 adapter 挂载的 window.desktop）
+//    2026-12-29 桌面版外置化后 index.html 无裸 <script>，注入点改为 <script src="app.js">；
+//    回退裸 <script> 兼容旧内联版。
+const markers = ['<script src="app.js"', '<script>'];
 if (!html.includes('adapter.bundle.js')) {
-  const idx = html.indexOf(marker);
-  if (idx < 0) throw new Error('未找到 <script> 注入点');
+  let idx = -1;
+  for (const m of markers) {
+    const i = html.indexOf(m);
+    if (i >= 0) { idx = i; break; }
+  }
+  if (idx < 0) throw new Error('未找到 <script> 注入点（app.js 外置引用与内联 <script> 都不存在）');
   html = html.slice(0, idx) + '<script src="adapter.bundle.js"></script>\n' + html.slice(idx);
 }
 
