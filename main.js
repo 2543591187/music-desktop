@@ -1046,20 +1046,6 @@ async function netJson(url) {
   return r.json();
 }
 
-// qijieya 瞬时故障退避重试（A3 2026-12-19）：与 adapter.js netJsonRetry 同语义（状态码检查 + 3 次、间隔 1.2s）
-async function netJsonRetry(url, attempts = 3, delayMs = 1200) {
-  let lastErr = null;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const r = await fetchT(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' } });
-      if (r.ok) return await r.json();
-      lastErr = new Error('HTTP ' + r.status);
-    } catch (e) { lastErr = e; }
-    if (i < attempts - 1) await new Promise((res) => setTimeout(res, delayMs));
-  }
-  throw lastErr;
-}
-
 // 并发限流并行 map：结果保持入参顺序（2026-11-28）
 async function parallelMap(items, limit, fn) {
   const out = new Array(items.length);
@@ -1312,26 +1298,6 @@ ipcMain.handle('net:song-details', async (_e, ids) => {
   }
   return out;
 });
-// 整曲地址：meting 拿 302 的最终 CDN mp3 地址
-ipcMain.handle('net:playurl', async (_e, id) => {
-  try {
-    const j = await netJsonRetry(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
-    const proxyUrl = Array.isArray(j) && j[0] && j[0].url;
-    if (!proxyUrl) return null;
-    const r = await fetchT(proxyUrl, { method: 'HEAD', redirect: 'manual' }, 10000);
-    if (r.status === 301 || r.status === 302) {
-      const loc = r.headers.get('location');
-      if (loc) return loc.replace(/^http:\/\//, 'https://');
-    }
-    return proxyUrl.replace(/^http:\/\//, 'https://');
-  } catch (e) {
-    console.log('[net:playurl] primary failed:', e.message, '- trying direct');
-    try {
-      const j = await netJson(`https://api.qijieya.cn/meting/?type=song&id=${encodeURIComponent(id)}`);
-      return Array.isArray(j) && j[0] && j[0].url ? j[0].url.replace(/^http:\/\//, 'https://') : null;
-    } catch (e2) { console.log('[net:playurl] fallback failed:', e2.message); return null; }
-  }
-});
 // 歌词（LRC）— 官方 API 保证 ID 与歌词严格匹配
 ipcMain.handle('net:lyric', async (_e, id) => {
   try {
@@ -1463,75 +1429,15 @@ async function readQQCookies() {
   if (!map.p_skey && map.pt_p_skey) map.p_skey = map.pt_p_skey;
   return map;
 }
-ipcMain.handle('qq:playurl', async (_e, mid) => {
-  try {
-    const ck = await readQQCookies();
-    const uin = ck.uin || '0';
-    const logged = !!(ck.uin && (ck.p_skey || ck.qqmusic_key));
-    const comm = { uin, format: 'json', ct: 24, cv: 0 };
-    const body = JSON.stringify({
-      req_1: {
-        module: 'vkey.GetVkeyServer', method: 'CgiGetVkey',
-        param: {
-          filename: [`C400${mid}.m4a`], guid: '10000',
-          songmid: [mid], songtype: [0], uin, loginflag: 1, platform: '20',
-        },
-      },
-      loginUin: uin,
-      comm,
-    });
-    const headers = { 'content-type': 'application/json;charset=UTF-8' };
-    if (logged) {
-      headers['Cookie'] = Object.entries(ck).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
-    }
-    const r = await fetchT('https://u.y.qq.com/cgi-bin/musicu.fcg', { headers: { 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/', ...headers }, method: 'POST', body });
-    const j = await r.json();
-    const d = j.req_1 && j.req_1.data;
-    const m = d && d.midurlinfo && d.midurlinfo[0];
-    if (!m || !m.purl) return null;          // VIP/无版权 → 无播放地址
-    const sip = Array.isArray(d.sip) ? d.sip[0] : d.sip;
-    return (sip || 'https://ws.stream.qqmusic.qq.com/') + m.purl;
-  } catch (e) { console.log('[qq:playurl] failed mid=' + mid + ':', e.message); return null; }
-});
-/* ---- 免费音乐源（Audius 开放目录：免 key、社区节点、整曲 MP3 302 签名直链）2026-12-25 ---- */
-const AUDIUS_APP = 'MusicHub';
-ipcMain.handle('free:search', async (_e, word, page) => {
-  const limit = 50;
-  const ck = 'free|' + word + '|' + page;
-  const hit = searchCacheGet(ck);            // 短缓存命中直接返回（2026-12-29）
-  if (hit) return hit;
-  try {
-    const offset = (Math.max(1, page | 0) - 1) * limit;
-    const j = await netJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(word)}&app_name=${AUDIUS_APP}&limit=${limit}&offset=${offset}`);
-    const list = (j.data || []).filter(t => t && t.id && t.is_streamable);
-    const tracks = list.map(t => ({
-      source: 'free',
-      onlineId: String(t.id),
-      trackName: t.title || '',
-      artistName: (t.user && t.user.name) || '',
-      collectionName: '',
-      duration: t.duration || 0,
-      cover: (t.artwork && (t.artwork['480x480'] || t.artwork['150x150'])) || '',
-    })).filter(t => t.onlineId && t.trackName);
-    // Audius 不返总数：按「本页满 → 还有更多」近似，渲染层 hasMore 逻辑兼容
-    const out = { tracks, total: tracks.length ? offset + tracks.length + 1 : 0 };
-    searchCacheSet(ck, out);                 // 只缓存成功结果（2026-12-29）
-    return out;
-  } catch (e) { console.log('[free:search] failed:', e.message); return { tracks: [], total: 0 }; }
-});
-ipcMain.handle('free:playurl', async (_e, id) => {
-  // stream 端点 302 到签名节点地址，audio 元素自动跟随 → 直接回入口 URL
-  return `https://api.audius.co/v1/tracks/${encodeURIComponent(String(id || ''))}/stream?app_name=${AUDIUS_APP}`;
-});
 /* ---- 酷我解析源（oiapi.net，2026-12-29）：关键词搜索+播放地址一体，免 key、免登录。
    实测能解 QQ/网易 VIP 锁定的周杰伦曲目（《断了的弦》《七里香》《晴天》返回可播 FLAC/MP3 签名直链）。
-   作为源兜底的一环：free 搬运曲节点已死时，酷我解析往往能给出可播版本。 ---- */
+   2026-12-30 起为唯一直播音源：QQ/网易搜索到的曲目播放全走这里解析（已去源兜底、去免费源）。 ---- */
 ipcMain.handle('kw:resolve', async (_e, word, quality) => {
   const https = require('https');
   const br = quality || '320k';
   const url = `https://oiapi.net/api/Kuwo?msg=${encodeURIComponent(String(word || ''))}&br=${encodeURIComponent(br)}&n=1`;
   // 用 Node https 模块新建连接拉取（与全局 fetch 等效）。注：oiapi 对个别查询串（如「歌名 歌手」词序）会返回
-  // code=-2，换「歌手 歌名」词序常能解——词序重试在渲染层 sourceFallback 里做（2026-12-29 实测《断了的弦》）。
+  // code=-2，换「歌手 歌名」词序常能解——词序重试在渲染层 resolvePlayUrl 里做（2026-12-29 实测《断了的弦》）。
   const getBody = (u) => new Promise((resolve, reject) => {
     const req = https.get(u, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }, timeout: 15000 }, (res) => {
       let data = '';

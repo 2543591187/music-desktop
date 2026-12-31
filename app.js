@@ -305,7 +305,7 @@
       if (!r.url) { toast('取不到播放地址，无法下载', 'err'); return; }
       url = r.url;
     }
-    const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.mp3';
+    const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.' + ((t._resolvedFmt || 'mp3') + '').toLowerCase();
     toast('⬇ 开始下载：' + t.trackName);
     const res = await window.desktop.netDownload(url, dir, name);
     if (res && res.ok) toast('⬇ 已下载：' + res.path);
@@ -349,7 +349,7 @@
         if (!r.url) { it.done = true; it.ok = false; it.err = '无播放地址'; console.log('[batchDL] no url for ' + t.trackName); return false; }
         t._resolvedUrl = url = r.url;
       }
-      const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.mp3';
+      const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.' + ((t._resolvedFmt || 'mp3') + '').toLowerCase();
       it.file = name; it.phase = 'dl'; renderDlPanel();
       const res = await window.desktop.netDownload(url, dir, name);
       if (res && res.ok) { it.done = true; it.ok = true; return true; }
@@ -838,7 +838,7 @@
         } else if (S.lastQuery) {
           showEmpty('🔍', `没有找到与「${esc(S.lastQuery)}」相关的歌曲，换个词试试？`);
         } else {
-          showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>数据来自网易云公开解析接口（免费、无需密钥）');
+          showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>网易云 / QQ 音乐搜索，酷我解析整首播放（免 key、无需密钥）');
         }
       }
     }
@@ -2037,18 +2037,6 @@
   }
 
   /* ---------- 播放 ---------- */
-  window.__loadAndPlay = async (t) => loadAndPlay(t);   // 调试钩子（E2E 验证用）
-  window.__resolvePlayUrl = async (t) => resolvePlayUrl(t);   // 调试钩子
-  window.__skipTest = { S, skipFailedTrack };   // 调试钩子（自动跳过，E2E 验证用）
-  window.__e2eSetLib = async (dir) => {   // 调试钩子（E2E 验证用）：把指定目录设为本地库
-    if (!window.desktop || !window.desktop.rescanFolder) throw new Error('需要桌面环境');
-    const res = await window.desktop.rescanFolder(dir);
-    if (!res) throw new Error('扫描失败: ' + dir);
-    S.libDir = res.dir;
-    S.library = res.tracks;
-    const badge = $('#libBadge'); if (badge) badge.textContent = res.tracks.length;
-    return res.tracks.length;
-  };
   function playIndex(idx, arr) {
     const t = arr[idx];
     let qi = S.queue.findIndex(q => tid(q) === tid(t));
@@ -2297,96 +2285,27 @@
     }).catch(() => toast('歌单加载失败', 'err'));
   }
 
-  // 播放地址解析：主音源失败时自动回退到另一平台（歌名+歌手匹配），VIP 锁定的歌经常另一平台能放
+  // 播放地址解析：一律走酷我解析源（oiapi）——「歌名+歌手」关键词 → 官方版本签名直链
+  // （2026-12-30 用户决定：去源兜底、去免费源；QQ/网易搜索到的曲目播放全走酷我，酷我能解 QQ VIP 锁定/网易缺失的周杰伦等曲目）
   async function resolvePlayUrl(t) {
-    const tryOne = async (src, id) => {
+    if (!t || !t.onlineId) return { url: null, id: t ? t.onlineId : null, src: t ? t.source : null, fallback: false };
+    const nm = t.trackName || '';
+    const am = (t.artistName || '').split('/')[0].trim();
+    // 词序重试：oiapi 对个别「歌名 歌手」串返回 code=-2，换「歌手 歌名」常能解（2026-12-29 实测《断了的弦》）
+    const queries = [(nm + ' ' + (t.artistName || '')).trim(), (am + ' ' + nm).trim()]
+      .filter((v, i, a) => v && a.indexOf(v) === i);
+    let loose = null;   // 词序不匹配但可播的结果，留作最后备选
+    for (const v of queries) {
       try {
-        return src === 'qq' ? await window.desktop.qqPlayUrl(id) : src === 'free' ? await window.desktop.freePlayUrl(id) : await window.desktop.netPlayUrl(id);
-      } catch { return null; }
-    };
-    let url = await tryOne(t.source, t.onlineId);
-    if (url) return { url, id: t.onlineId, src: t.source, fallback: false };
-    // 回退：拿「歌名+歌手」去另一个平台搜，取歌手+歌名都匹配的第一首
-    const fallbackSrc = t.source === 'qq' ? 'ne' : 'qq';
-    const q = (t.trackName + ' ' + (t.artistName || '')).trim().slice(0, 50);
-    let res = null;
-    try {
-      res = fallbackSrc === 'ne'
-        ? await window.desktop.netSearch(q, 1, 20)
-        : await window.desktop.qqSearch(q, 1, 20);
-    } catch { res = null; }
-    const list = (res && res.tracks) || [];
-    const nm = t.trackName || '';
-    const am = (t.artistName || '').split('/')[0];
-    const hit = list.find(x => {
-      const xn = x.trackName || '', xa = x.artistName || '';
-      return xn.includes(nm) && (!am || xa.split('/')[0].includes(am)) && x.onlineId;
-    });
-    if (hit) {
-      const u = await tryOne(fallbackSrc, hit.onlineId);
-      if (u) return { url: u, id: hit.onlineId, src: fallbackSrc, fallback: true };
+        const r = await window.desktop.kwResolve(v.slice(0, 50), '320k');
+        if (!r || !r.url) continue;
+        // 优先取歌名匹配的官方版本；词序不对但能播的先记下
+        if (!nm || (r.trackName || '').includes(nm)) { t._resolvedFmt = r.format; return { url: r.url, id: r.onlineId || t.onlineId, src: 'kw', fallback: false }; }
+        if (!loose) loose = r;
+      } catch { /* 网络抖动，试下一词序 */ }
     }
+    if (loose) { t._resolvedFmt = loose.format; return { url: loose.url, id: loose.onlineId || t.onlineId, src: 'kw', fallback: false }; }
     return { url: null, id: t.onlineId, src: t.source, fallback: false };
-  }
-
-  // 源兜底（2026-12-29）：在线歌曲播不了（free 搬运曲 Audius 节点已死 403 / ne-qq 版权锁定）时，
-  // 拿「歌名+歌手」去其它平台搜，匹配规则与 resolvePlayUrl 的回退一致；找到可播版本就替换当前队列项接着播。
-  // free→kw酷我解析(oiapi，能解周杰伦等VIP锁定曲)+qq+ne；qq→kw+ne；kw→qq+ne；ne→kw+qq。都找不到就返回 false，交给 skipFailedTrack 跳歌。
-  async function sourceFallback(t) {
-    const nm = t.trackName || '';
-    if (!nm) return false;
-    const am = (t.artistName || '').split('/')[0];
-    const q = (nm + ' ' + (am || '')).trim().slice(0, 50);
-    const order = t.source === 'free' ? ['kw', 'qq', 'ne']
-                : t.source === 'qq'   ? ['kw', 'ne']
-                : t.source === 'kw'   ? ['qq', 'ne']
-                :                       ['kw', 'qq'];
-    const guard = () => { const i = S.currentIndex; return i >= 0 && S.queue[i] && tid(S.queue[i]) === tid(t); };
-    for (const src of order) {
-      let nt = null;
-      if (src === 'kw') {
-        // 酷我解析源（oiapi.net）：关键词搜索+播放地址一体，能解 QQ/网易 VIP 锁定的曲目
-        // 查询串多试词序：oiapi 对个别「歌名 歌手」串返回 code=-2（限流/后端抽风），换「歌手 歌名」常能解（2026-12-29 实测《断了的弦》）
-        const kwQueries = [q, ((am || '') + ' ' + nm).trim()].filter((v, i, a) => v && a.indexOf(v) === i);
-        let r = null;
-        for (const v of kwQueries) {
-          try { r = await window.desktop.kwResolve(v, '320k'); } catch { r = null; }
-          if (r && r.url && (!nm || (r.trackName || '').includes(nm))) break;
-          r = null;
-        }
-        if (r && r.url) {
-          nt = Object.assign({}, r, { trackName: t.trackName, artistName: t.artistName, cover: t.cover || r.cover });
-          nt._resolvedUrl = r.url;
-        }
-      } else {
-        let res = null;
-        try { res = src === 'ne' ? await window.desktop.netSearch(q, 1, 20) : await window.desktop.qqSearch(q, 1); } catch { res = null; }
-        const list = (res && res.tracks) || [];
-        const hit = list.find(x => {
-          const xn = x.trackName || '', xa = x.artistName || '';
-          return xn.includes(nm) && (!am || xa.split('/')[0].includes(am)) && x.onlineId;
-        });
-        if (hit) {
-          let u = null;
-          try { u = src === 'qq' ? await window.desktop.qqPlayUrl(hit.onlineId) : await window.desktop.netPlayUrl(hit.onlineId); } catch { u = null; }
-          if (u) {
-            nt = Object.assign({}, hit, { trackName: t.trackName, artistName: t.artistName, cover: t.cover || hit.cover });
-            nt._resolvedUrl = u;
-          }
-        }
-      }
-      if (!nt) continue;
-      if (!guard()) return false;   // 等待期间用户已切歌，放弃
-      nt._urlRetry = false; nt._srcFallback = false;
-      const idx = S.currentIndex;
-      S.queue[idx] = nt;
-      const srcName = src === 'kw' ? '酷我音乐' : src === 'qq' ? 'QQ音乐' : '网易云';
-      console.log('[play] source fallback: ' + t.source + ' → ' + src + ' (' + (nt.trackName || nm) + (nt.artistName ? ' - ' + nt.artistName : '') + ')');
-      toast('原音源不可用，已换到' + srcName + '继续播放');
-      await loadAndPlay(nt);
-      return true;
-    }
-    return false;
   }
 
   // 播放失败自动跳歌：把失败歌曲移出队列再播下一首（移出是为了避免循环重试；队列空了就停下）
@@ -2423,8 +2342,6 @@
           return;
         }
         const r = (e && e.name === 'NotSupportedError') ? '无法解码该文件' : '播放启动失败：' + (e && e.name || '未知原因');
-        // 源兜底已在进行（error 处理器已置 _srcFallback）：别跳歌，让兜底去换源（2026-12-29 实测 free 死曲被这里抢跑跳过）
-        if (t._srcFallback) return;
         if (S.queue.length > 1) skipFailedTrack(r);
         else toast(r, 'err');
       }
@@ -2873,21 +2790,13 @@
   audioEv('error', () => {
     if (!audio.currentSrc) return;   // 停播/切歌重置 src 触发 error 忽略
     const m = { 1: '加载被中止', 2: '网络错误', 3: '解码失败', 4: '媒体不受支持/无版权' }[(audio.error && audio.error.code) || 0] || '未知错误';
-    // CDN 播放地址有时效（126 CDN）：已解析过的在线歌曲出错时清掉旧地址重新解析重试一次（2026-10-24）
-    // 注意：重解析只对 ne/qq 有意义（CDN 直链有时效，重解析能换新链）。free 的 freePlayUrl 恒返回同一 Audius 直链，
-    // 节点已死时重解析无用，且会经 startAudio 的 play() 失败直接跳歌、绕过源兜底（2026-12-29 实测《断了的弦》）→ free 直接走源兜底。
+    // 酷我签名直链同样有时效：已解析过的在线歌曲出错时清掉旧地址重新解析重试一次（2026-12-30 改走酷我源后，重解析即取新的酷我链）
     const t = (S.currentIndex >= 0 && S.queue[S.currentIndex]) || null;
-    if (t && isOnline(t) && t.source !== 'free' && t._resolvedUrl && !t._urlRetry) {
+    if (t && isOnline(t) && t._resolvedUrl && !t._urlRetry) {
       t._urlRetry = true;
       t._resolvedUrl = null; t._fallbackId = null; t._fallbackSrc = null;
       console.log('[play] url dead (' + m + '), re-resolving once');
       loadAndPlay(t);
-      return;
-    }
-    // 源兜底（2026-12-29）：重解析仍无效（free 搬运曲 Audius 节点已死 403 / ne-qq 版权锁）→ 去其它平台搜同名曲接着播
-    if (t && isOnline(t) && !t._srcFallback) {
-      t._srcFallback = true;
-      sourceFallback(t).then(ok => { if (!ok) skipOrFail(m); });
       return;
     }
     skipOrFail(m);
@@ -4802,7 +4711,7 @@
   const PAGE_SIZE = 50;
   let src = localStorage.getItem('mh_src') || 'ne';   // 'ne' 网易云 | 'qq' QQ 音乐
   function setSrc(s) {
-    src = (s === 'qq' || s === 'free') ? s : 'ne';
+    src = (s === 'qq') ? s : 'ne';
     localStorage.setItem('mh_src', src);
     document.querySelectorAll('.src-btn').forEach(b => b.classList.toggle('active', b.dataset.src === src));
   }
@@ -4942,7 +4851,6 @@
         : null;
       let res;
       if (src === 'qq') res = await window.desktop.qqSearch(q, S.page);
-      else if (src === 'free') res = await window.desktop.freeSearch(q, S.page);
       else res = await window.desktop.netSearch(q, S.page, PAGE_SIZE);
       if (my !== _searchSeq) return;   // 已有更新的搜索发出：旧响应作废（2026-12-26 审计）
       if (artistP) S.artists = (await artistP).artists || [];   // 艺人搜索（2026-10-25）

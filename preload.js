@@ -18,7 +18,6 @@ contextBridge.exposeInMainWorld('desktop', {
   onLibChanged: (cb) => ipcRenderer.on('lib:changed', (_e, d) => cb(d)),
   // 在线整曲（网易云，免 key）
   netSearch: (word, page, num) => ipcRenderer.invoke('net:search', word, page, num),
-  netPlayUrl: (id) => ipcRenderer.invoke('net:playurl', id),
   netLyric: (id) => ipcRenderer.invoke('net:lyric', id),
   netTlyric: (id) => ipcRenderer.invoke('net:tlyric', id),
   netArtists: (word, limit) => ipcRenderer.invoke('net:artists', word, limit),
@@ -30,7 +29,6 @@ contextBridge.exposeInMainWorld('desktop', {
   netImage: (url) => ipcRenderer.invoke('net:image', url),   // 歌词卡片封面代理（2026-12-16）
   // QQ 音乐（官方 Web API 直连，免 key）
   qqSearch: (word, page) => ipcRenderer.invoke('qq:search', word, page),
-  qqPlayUrl: (mid) => ipcRenderer.invoke('qq:playurl', mid),
   qqLyric: (mid) => ipcRenderer.invoke('qq:lyric', mid),
   // QQ 扫码登录（VIP 歌曲播放需要登录态）
   qqAuthOpen: () => ipcRenderer.invoke('qq:auth:open'),
@@ -42,10 +40,7 @@ contextBridge.exposeInMainWorld('desktop', {
   // QQ 歌单同步（需 QQ 登录；歌单详情免登录）
   qqSync: () => ipcRenderer.invoke('qq:sync-playlists'),
   qqPlaylistTracks: (disstid) => ipcRenderer.invoke('qq:playlist-tracks', disstid),
-  // 免费音乐源（Audius 开放目录，免 key 整曲 MP3）2026-12-25
-  freeSearch: (word, page) => ipcRenderer.invoke('free:search', word, page),
-  freePlayUrl: (id) => ipcRenderer.invoke('free:playurl', id),
-  // 酷我解析源（oiapi.net，2026-12-29）：关键词→播放地址，解 VIP 锁定曲目（源兜底用）
+  // 酷我解析源（oiapi.net，2026-12-29）：关键词→播放地址；2026-12-30 起为唯一直播音源（QQ/网易搜索到的曲目播放全走这里解析）
   kwResolve: (word, quality) => ipcRenderer.invoke('kw:resolve', word, quality),
   // 登录同步（cookie 仅内存，不落盘）
   authOpen: () => ipcRenderer.invoke('auth:open'),
