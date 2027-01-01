@@ -8,7 +8,7 @@ const WebSocket = require('ws');
 const ROOT = path.join(__dirname, '..');
 const PORT = 9225;
 const UDD = 'C:/Users/25435/AppData/Roaming/MusicHub E2E';
-const LIB = 'C:\\Users\\25435\\AppData\\Local\\hermes\\cache\\scratch\\music-e2e\\testlib';
+const LIB = path.join(__dirname, 'fixtures', 'testlib');   // 仓库内 fixture（2027-01-01，脱离 scratch 清理风险）
 
 const httpGet = (url) => new Promise((res, rej) => {
   http.get(url, (r) => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(JSON.parse(b))); }).on('error', rej);

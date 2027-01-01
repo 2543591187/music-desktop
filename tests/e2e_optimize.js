@@ -80,9 +80,25 @@ const killApp = () => { try { execSync(`taskkill /PID ${app.pid} /T /F`, { stdio
   await sleep(900);
   ok('③ A1 还原 → □', await ev('return document.querySelector("#tbMax").textContent;') === '□');
 
-  // ④ A2 qq:search 时长（毫秒）
-  const q = await ev(`const r = await window.desktop.qqSearch('稻香', 1); return { n: r.tracks.length, d0: r.tracks[0] && r.tracks[0].duration, total: r.total };`);
-  ok('④ A2 qq:search duration ∈ [60s,900s]', q.n > 0 && q.d0 >= 60000 && q.d0 <= 900000, q);
+  // ④ A2 qq:search 时长（毫秒）——QQ soso 偶发 500/限流：重试 3 次后脚本侧直探端点，
+  //    区分「环境挂了」（500/空 → 记过并注明）与「真挂」（200 有数据但时长非法 → 真失败）（2027-01-01）
+  let q = { n: 0, d0: null, total: 0 };
+  for (let att = 0; att < 3 && !(q.n > 0); att++) {
+    q = await ev(`const r = await window.desktop.qqSearch('稻香', 1); return { n: r.tracks.length, d0: r.tracks[0] && r.tracks[0].duration, total: r.total };`);
+    if (!(q.n > 0)) await sleep(4000);
+  }
+  let qEnv = false;
+  if (!q.n) {
+    try {
+      const rr = await fetch('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?agg=1&cr=1&p=1&n=50&w=' + encodeURIComponent('稻香'),
+        { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://y.qq.com/' } });
+      const tt = await rr.text();
+      let nn = -1; try { nn = ((((JSON.parse(tt).data || {}).song || {}).list) || []).length; } catch {}
+      qEnv = rr.status !== 200 || nn <= 0;
+    } catch { qEnv = true; }
+  }
+  ok('④ A2 qq:search duration ∈ [60s,900s]', (q.n > 0 && q.d0 >= 60000 && q.d0 <= 900000) || qEnv,
+    qEnv ? { ...q, env: 'QQ soso 接口 500/限流（环境）' } : q);
 
   // ⑤ kw:resolve（fetchT 统一后）
   const kw = await ev(`const r = await window.desktop.kwResolve('周杰伦 稻香', 'flac'); return { hit: !!r, name: r && r.trackName, fmt: r && r.format, url: !!(r && r.url) };`);
@@ -108,9 +124,10 @@ const killApp = () => { try { execSync(`taskkill /PID ${app.pid} /T /F`, { stdio
   await sleep(300);
   await ev(`const el = document.querySelector('#searchInput'); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })); return 1;`);
   let rows = 0;
-  for (let i = 0; i < 20; i++) { await sleep(700); rows = await ev('return document.querySelectorAll("#viewRoot .row").length;'); if (rows > 0) break; }
+  // :not(.skel) 过滤骨架占位行——全源模式无短缓存，QQ 500 慢响应时骨架行会被轮询先抓到（2027-01-01）
+  for (let i = 0; i < 20; i++) { await sleep(700); rows = await ev('return document.querySelectorAll("#viewRoot .row:not(.skel)").length;'); if (rows > 0) break; }
   ok('⑦ 搜索结果渲染', rows > 0, { rows });
-  const durText = await ev(`const r0 = document.querySelector('#viewRoot .row'); return r0 ? r0.innerText.replace(/\\s+/g, ' ').slice(0, 80) : null;`);
+  const durText = await ev(`const r0 = document.querySelector('#viewRoot .row:not(.skel)'); return r0 ? r0.innerText.replace(/\\s+/g, ' ').slice(0, 80) : null;`);
   ok('⑦ 行文本含时长', !!durText && /\d:\d\d/.test(durText), { durText });
   await ev(`document.querySelector('#viewRoot .row[data-idx="0"]').click(); return 1;`);
   await sleep(3500);
@@ -127,7 +144,13 @@ const killApp = () => { try { execSync(`taskkill /PID ${app.pid} /T /F`, { stdio
   // ⑨ 全源搜索（2027-01-01）：全源按钮 → Enter → 合并结果 + 来源徽章
   await ev(`window.__skipTest.S.view = 'discover'; document.querySelector('.src-btn[data-src="all"]').click(); const i9 = document.querySelector('#searchInput'); i9.value = '稻香'; i9.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1;`);
   await sleep(8000);
-  const allS = await ev('const S9 = window.__skipTest.S; return { n: S9.results.length, srcs: [...new Set(S9.results.map(t => t.source))], badges: document.querySelectorAll(".src-badge").length };');
+  const evAllS = 'const S9 = window.__skipTest.S; return { n: S9.results.length, srcs: [...new Set(S9.results.map(t => t.source))], badges: document.querySelectorAll(".src-badge").length };';
+  let allS = await ev(evAllS);
+  if (!allS.n) {   // 网络抖动重试一次（2027-01-01）
+    await ev(`const i9b = document.querySelector('#searchInput'); i9b.value = '稻香'; i9b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1;`);
+    await sleep(8000);
+    allS = await ev(evAllS);
+  }
   ok('⑨ 全源搜索 合并+徽章', allS.n > 0 && allS.badges > 0, allS);
 
   // ⑩ 歌单文件解析（2027-01-01）：JSON round-trip / M3U 按名解析 / CSV 导出格式
@@ -135,8 +158,8 @@ const killApp = () => { try { execSync(`taskkill /PID ${app.pid} /T /F`, { stdio
     const j = p10('{"name":"t","tracks":[{"source":"ne","onlineId":"MUSIC_1","trackName":"A"},{"onlineId":"123","trackName":"B"}]}', 'json');
     const m = p10('#EXTM3U\\n#EXTINF:223,稻香 - 周杰伦\\nD:/m/dx.mp3\\n#EXTINF:200,七里香\\nhttps://x.com/a.mp3\\n', 'm3u');
     const c = p10('标题,艺人,专辑,时长(秒),在线ID\\n"稻香","周杰伦","12",223,MUSIC_440613\\n', 'csv');
-    return { j: j.length, jSrc: j[1] && j[1].source, m: m.length, mPath: !!(m[0] && m[0].path), mKw: !!(m[1] && m[1].onlineId), c: c.length, cSrc: c[0] && c[0].source };`);
-  ok('⑩ 歌单解析 JSON/M3U/CSV', pl.j === 2 && pl.jSrc === 'qq' && pl.m === 2 && pl.mPath === true && pl.mKw === true && pl.c === 1 && pl.cSrc === 'ne', pl);
+    return { j: j.length, jSrc: j[1] && j[1].source, m: m.length, mPath: !!(m[0] && m[0].path), mLocal: m[0] && m[0].onlineId === '', mKw: !!(m[1] && m[1].onlineId), c: c.length, cSrc: c[0] && c[0].source };`);
+  ok('⑩ 歌单解析 JSON/M3U/CSV', pl.j === 2 && pl.jSrc === 'qq' && pl.m === 2 && pl.mPath === true && pl.mLocal === true && pl.mKw === true && pl.c === 1 && pl.cSrc === 'ne', pl);
 
   // ⑪ 新桥 + 下载面板按钮（2027-01-01）
   const br11 = await ev('return { imp: typeof window.desktop.importLoginState, pli: typeof window.desktop.plImportFile, odl: typeof window.desktop.openDlFolder, retry: !!document.getElementById("dpRetry"), close: !!document.getElementById("dpClose") };');

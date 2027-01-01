@@ -323,10 +323,11 @@
   /* ---------- 批量下载（2026-10-25）：选择模式多选 → 依次解析+下载（串行，进度面板 + 可取消） ---------- */
   let dlBusy = false, dlCancel = false, dlPaused = false, dlItems = [];
   let dlDirCur = '';   // 当前下载目录（重试用，2027-01-01）
+  let dlClosed = false;   // 面板收起标记：收起不清队列（下载中收起不杀批次，2027-01-01）
   function renderDlPanel() {
     const p = $('#dlPanel');
     if (!p) return;
-    if (!dlItems.length) { p.style.display = 'none'; return; }
+    if (dlClosed || !dlItems.length) { p.style.display = 'none'; return; }
     p.style.display = 'block';
     const lw = $('#dpLibWrap');
     if (lw) lw.style.display = S.libDir ? '' : 'none';   // 无本地库时隐藏「存到本地库」（2026-10-25）
@@ -379,7 +380,7 @@
     const rb = $('#dpRetry');
     if (rb) rb.onclick = () => retryDlFailed();
     const xb = $('#dpClose');
-    if (xb) xb.onclick = () => { dlItems = []; renderDlPanel(); };   // 收起面板（2027-01-01）
+    if (xb) xb.onclick = () => { dlClosed = true; renderDlPanel(); };   // 收起面板（不清队列——下载中收起不杀批次）
   }
   // 重试失败项（2027-01-01）：重置状态 → 重新解析地址 → 重下
   async function retryDlFailed() {
@@ -388,6 +389,7 @@
     if (!failed.length) return;
     const dir = dlDirCur || localStorage.getItem('mh_dl_dir');
     if (!dir) { toast('没有可用的下载目录', 'err'); return; }
+    dlClosed = false;
     dlBusy = true; dlCancel = false; dlPaused = false;
     renderDlPanel(); wireDlButtons();
     for (const it of failed) {
@@ -407,7 +409,7 @@
   async function resumeDl(data) {
     if (dlBusy) { toast('批量下载正在进行中'); return; }
     const dir = data.dir, toLib = !!data.toLib;
-    dlDirCur = dir;   // 2027-01-01
+    dlDirCur = dir; dlClosed = false;   // 2027-01-01
     dlBusy = true; dlCancel = false; dlPaused = false;
     dlItems = data.items.map(x => ({ name: x.name, file: x.file || '', phase: 'wait', pct: -1, done: !!x.done, ok: !!x.ok, err: x.err || '', t: x.meta ? { source: x.meta.source, onlineId: x.meta.onlineId, trackName: x.meta.trackName, artistName: x.meta.artistName } : null }));
     renderDlPanel();
@@ -456,7 +458,7 @@
       if (!dir) { toast('已取消选择下载目录'); return; }
       localStorage.setItem('mh_dl_dir', dir);
     }
-    dlDirCur = dir;
+    dlDirCur = dir; dlClosed = false;
     dlBusy = true; dlCancel = false; dlPaused = false;
     dlItems = sel.map(t => ({ t, name: t.trackName, file: '', phase: 'wait', pct: -1, done: false, ok: false, err: '' }));
     renderDlPanel();
@@ -773,9 +775,10 @@
       if (pending) {
         const isUrl = /^https?:\/\//i.test(l);
         out.push({
-          source: 'kw', onlineId: '__kw__' + out.length, trackName: pending.name, artistName: pending.artist,
+          source: 'kw', trackName: pending.name, artistName: pending.artist,
           duration: pending.dur * 1000, collectionName: '',
-          ...(isUrl ? {} : { path: l.replace(/\//g, '\\') }),
+          // 本地路径条目 onlineId 留空 → isOnline false → 播本地文件；URL 条目伪 id __kw__N → 按名酷我解析
+          ...(isUrl ? { onlineId: '__kw__' + out.length } : { onlineId: '', path: l.replace(/\//g, '\\') }),
         });
         pending = null;
       }
@@ -5088,6 +5091,13 @@ window.__parsePlFile = parsePlaylistFile;   // 调试钩子（E2E 歌单文件�
       if (src === 'qq') {
         const r = await window.desktop.qqSearch(q, 1);
         tracks = (r && r.tracks) || [];
+      } else if (src === 'all') {
+        // 全源联想（2027-01-01）：QQ + 网易云各取一半
+        const rs = await Promise.all([
+          window.desktop.qqSearch(q, 1).catch(() => ({ tracks: [] })),
+          window.desktop.netSearch(q, 1, 8).catch(() => ({ tracks: [] })),
+        ]);
+        tracks = [...rs[0].tracks, ...rs[1].tracks].slice(0, 10);
       } else {
         const rs = await Promise.all([
           window.desktop.netSearch(q, 1, 8).catch(() => ({ tracks: [] })),

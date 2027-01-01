@@ -6,7 +6,7 @@ const WebSocket = require('C:/Users/25435/music-desktop/node_modules/ws');
 const PORT = 9229;
 const ROOT = 'C:/Users/25435/music-desktop';
 const UDD = 'C:/Users/25435/AppData/Roaming/MusicHub E2E';
-const LIB = 'C:\\Users\\25435\\AppData\\Local\\hermes\\cache\\scratch\\music-e2e\\testlib';
+const LIB = path.join(__dirname, 'fixtures', 'testlib');   // 仓库内 fixture（2027-01-01，脱离 scratch 清理风险）
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const getTargets = () => new Promise((res, rej) => { const r = http.get({ host: '127.0.0.1', port: PORT, path: '/json', timeout: 5000 }, (rs) => { let b = ''; rs.on('data', c => b += c); rs.on('end', () => res(JSON.parse(b))); }); r.on('error', rej); r.on('timeout', () => { r.destroy(); rej(new Error('http timeout')); }); });
 let appProc = null;
