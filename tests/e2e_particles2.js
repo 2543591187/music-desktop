@@ -81,8 +81,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         return lit;
       };
       out.lit1 = sample();
-      await sleep(700);
-      out.lit2 = sample();
+      // band 断言提前：溶解提速后 ~1.7s 粒子已散尽，带内采样必须落在成形期（2027-01-01）
       const cur = document.querySelector('.lyric-full-body .lyric-line.cur');
       if (cur) {
         const r = cur.getBoundingClientRect();
@@ -100,6 +99,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         }
         out.band = { in: inBand, out: outBand, lineTop: Math.round(r.top), lineH: Math.round(r.height), text: cur.textContent };
       } else { out.err = 'no cur line'; }
+      await sleep(700);
+      out.lit2 = sample();
       document.getElementById('lfPlay').click();
       await sleep(900);
       out.litPaused = sample();

@@ -3477,6 +3477,8 @@
       dlyricBtn.classList.toggle('on', desktopLyricOn);
       toast(desktopLyricOn ? '桌面歌词已开启（可拖动，悬停关闭）' : '桌面歌词已关闭');
       if (desktopLyricOn) {
+        // 开窗即推当前行：lastLyricIdx 可能已被小面板/上一轮置位，不强制重置则 idx 相等直接早退 → 窗口空着等下一句（2027-01-01）
+        lastLyricIdx = -1;
         if (S.currentIndex >= 0 && lyricLines.length && !audio.paused) highlightLyric();
         else window.desktop.lyricLine({ text: '', trans: '', title: '', artist: '' });
       }
@@ -4584,7 +4586,7 @@
       const p = { x: tx - xin, y: ty + jy,
         sx: tx - xin, sy: ty + jy, tx: tx, ty: ty, cx: cx, cy: cy,
         r: 1.7 + Math.random() * 1.3, phase: Math.random() * 6.283, tw: 2 + Math.random() * 4,
-        dead: false, age: 0, delay: ((tx - ax - txMin) / txSpan) * 350 + Math.random() * 120, dur: 550 + Math.random() * 250,
+        dead: false, age: 0, delay: ((tx - ax - txMin) / txSpan) * 220 + Math.random() * 90, dur: 480 + Math.random() * 200,   /* 成形提速 350/550→220/480（2027-01-01 缩短散沙期） */
         wob: 3, wp: Math.random() * 6.283, pc: pal[(Math.random() * pal.length) | 0],
         col: pal[(Math.random() * pal.length) | 0], t0: nowMs, hx: undefined, hy: undefined, fc: 0,
         spin: 0, bulge: 14 };
@@ -4592,7 +4594,7 @@
       lfParts.push(p);
     }
     if (lfParts.length > 12000) lfParts.splice(0, lfParts.length - 12000);   // 池硬上限：快换行/搓进度条时旧粒子不落定不清理，无界涨会掉帧（2026-12-25 soak 实测 59 次换行涨到 4.6 万）
-    lfTrans = { t0: nowMs, dur: 900 }; lfSettledAt = nowMs / 1000; lfRestFadeAt = 0; lyricFullEl.classList.remove('lf-rest-on');   // 落定度自切换起算：光带扫过+点径胀在聚拢期同步开跑（实测可读性更好）
+    lfTrans = { t0: nowMs, dur: 750 };   /* 900→750（2027-01-01 成形提速） */ lfSettledAt = nowMs / 1000; lfRestFadeAt = 0; lyricFullEl.classList.remove('lf-rest-on');   // 落定度自切换起算：光带扫过+点径胀在聚拢期同步开跑（实测可读性更好）
     if (!lfGlyphOn) { lfGlyphOn = true; lyricFullEl.classList.add('lf-glyph-on'); }
   }
 
@@ -4662,7 +4664,7 @@
           a = p.dead ? Math.max(0, 1 - (ts - p.t0 - (p.fs || 0)) / 700) : Math.min(1, p.age * 3);   // dead 全程同一条淡出直线（无跳变）
         }
         let tf = 0;   // 溶解进度（雾版 2026-12-20）：硬圆点叠实字=硬边双影被否，先胀成雾再平方衰减
-        if (lfRestFadeAt) { tf = Math.min(1, Math.max(0, (now - lfRestFadeAt - 0.15 - (p.phase % 0.35)) / 0.55)); a *= (1 - tf) * (1 - tf); }
+        if (lfRestFadeAt) { tf = Math.min(1, Math.max(0, (now - lfRestFadeAt - 0.05 - (p.phase % 0.2)) / 0.3)); a *= (1 - tf) * (1 - tf); }   // 0.15/0.35/0.55→0.05/0.2/0.3：落定后颗粒尾再挂 ~1s 不干净（2027-01-01 歌词不清晰排查）
         if (a <= 0.004 && (p.dead || lfRestFadeAt)) { lfParts.splice(i, 1); continue; }   // 零 alpha 即splice：dead 快换行时也清池（原 !lfTrans 阻断→池饱和 20k+→新行 stride 饿到 800=交接破碎空帧，2026-12-20）
         const tw = 0.90 + 0.10 * Math.sin(now * p.tw * 2.2 + p.phase);
         const cr = Math.round(p.pc[0] + (p.col[0] - p.pc[0]) * pr);

@@ -63,7 +63,14 @@ let appProc = null;
     await ev('window.__lf.seek(3); 1');   // 触发换行推送
     await sleep(1200);
     out.lyricTitle = await evWin(lyT.webSocketDebuggerUrl, 'document.getElementById("title").textContent');
-    out.lyricLine = await evWin(lyT.webSocketDebuggerUrl, 'document.getElementById("line").textContent');
+    // line 轮询：did-finish-load 补发可能晚于按钮点击 ~1s，单次读会抢跑（2027-01-01）
+  let lyricLineTxt = '';
+  for (let i = 0; i < 12; i++) {
+    lyricLineTxt = await evWin(lyT.webSocketDebuggerUrl, 'document.getElementById("line").textContent');
+    if (lyricLineTxt && lyricLineTxt.length) break;
+    await sleep(300);
+  }
+  out.lyricLine = lyricLineTxt;
   }
   console.log('RESULT', JSON.stringify(out));
   const ok = out.miniOpened === true && out.miniTarget && (out.miniTitle || '').length > 0 &&

@@ -634,7 +634,9 @@ ipcMain.on('stage:close', () => { if (stageWin && !stageWin.isDestroyed()) { try
 ipcMain.on('stage:state', (_e, st) => { if (stageWin && !stageWin.isDestroyed()) { try { stageWin.webContents.send('stage:push', st); } catch {} } });
 
 let lyricWin = null;
+let lastLyricData = null;   // 最后一行缓存：loadFile 异步，开窗即推会打在未就绪的 webContents 上丢失，did-finish-load 补发（2027-01-01）
 function sendLyric(data) {
+  lastLyricData = data;
   if (lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.webContents.send('lyric:line', data); } catch {} }
 }
 ipcMain.handle('lyric:toggle', () => {
@@ -655,6 +657,8 @@ ipcMain.handle('lyric:toggle', () => {
   hardenWC(lyricWin.webContents);
   try { lyricWin.setAlwaysOnTop(true, 'screen-saver'); } catch {}
   lyricWin.loadFile(path.join(__dirname, 'lyric.html'));
+  // 页面就绪补发最后一行（渲染层开窗即推可能早于 lyric.html 加载完成）（2027-01-01）
+  lyricWin.webContents.once('did-finish-load', () => { if (lastLyricData && lyricWin && !lyricWin.isDestroyed()) { try { lyricWin.webContents.send('lyric:line', lastLyricData); } catch {} } });
   lyricWin.once('ready-to-show', () => { if (lyricWin && !lyricWin.isDestroyed()) lyricWin.show(); });
   lyricWin.on('closed', () => { lyricWin = null; if (win && !win.isDestroyed()) { try { win.webContents.send('lyric:closed'); } catch {} } });
   return true;

@@ -572,7 +572,7 @@
   #lyricFull.lf-normal #lyricFullBody .lyric-line.cur { color: #fff; font-size: calc(27px * var(--lfs, 1)); line-height: 1.5; text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 10px rgba(0,0,0,.5); }
   /* 正常模式画布保留：全屏频谱要画（2026-12-20 频谱联动） */
   /* 逐字点唱（2026-12-20）：当前句未唱到的字暗、唱到的字亮白微光 */
-  #lyricFullBody .lyric-line.cur .ch { color: rgba(255,255,255,.42); transition: color .12s linear; }
+  #lyricFullBody .lyric-line.cur .ch { color: rgba(255,255,255,.58); transition: color .12s linear; }   /* 42%→58%：未唱字偏暗粉读不清（2027-01-01 歌词不清晰排查） */
   #lyricFullBody .lyric-line.cur .ch.lit { color: #fff; text-shadow: 0 0 14px rgba(255,255,255,.4); }
   .lyric-full-body .lyric-trans { font-size: 13px; color: rgba(255,255,255,.38); margin-top: 5px; }
   .lyric-full-body .lyric-line.cur .lyric-trans { color: rgba(255,255,255,.62); font-size: 14.5px; }
