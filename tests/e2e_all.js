@@ -21,7 +21,7 @@ try {
 }
 
 /* ── 运行时闸门：7 脚本 ── */
-const SCRIPTS = ['batch2', 'features', 'particles2', 'stage', 'v108', 'mini_lyric', 'optimize'];
+const SCRIPTS = ['batch2', 'features', 'stage', 'v108', 'mini_lyric', 'optimize'];
 console.log('\n════════ 运行时闸门 ════════');
 let rtFails = [];
 for (const s of SCRIPTS) {

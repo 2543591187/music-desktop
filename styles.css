@@ -532,7 +532,6 @@
   }
   .lyric-full-close:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: #fff; }
   .lf-hbtn { width: auto; min-width: 38px; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 700; letter-spacing: .5px; }
-  #lfParticles { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
   .lyric-full-body {
     position: relative; z-index: 3; flex: 1 1 auto; overflow-y: auto; text-align: center;
     padding: 1.5vh 6vw 5vh; display: flex; flex-direction: column; scrollbar-width: none;
@@ -550,26 +549,10 @@
     color: #fff; font-weight: 800; font-size: 56px; line-height: 1.45; opacity: 1 !important;   /* 56px（2026-12-20 用户：字再清楚一些） */
     text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 50%, transparent), 0 2px 14px rgba(0,0,0,.5);
   }
-  /* 粒子 v3：glyph 粒子激活时当前行原文透明，粒子即歌词（翻译子行保留自身颜色） */
-  #lyricFull.lf-glyph-on .lyric-full-body .lyric-line.cur { color: transparent; text-shadow: none; }
-  /* 落定实字回归（2026-12-20 用户：还不够清晰→落定只留干净发光字，粒子只做换行重组） */
-  .lyric-full-body .lyric-line.cur { transition: color .55s cubic-bezier(.22,1,.36,1), text-shadow .55s cubic-bezier(.22,1,.36,1); }
-  #lyricFull.lf-glyph-on.lf-rest-on .lyric-full-body .lyric-line.cur { color: #fff; text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 50%, transparent), 0 2px 14px rgba(0,0,0,.5); animation: lf-focus-in .5s ease-out; }
-  /* 2026-12-29：粒子形成期隐藏逐字 span——上一条规则只让父 div 透明，.ch 自带 color（暗白/点亮白+辉光）会漏出，
-     实字与在飞的粒子错位重叠 = 文字重影（违背 2026-12-20「硬边双影被否」的设计意图）。:not(.lf-rest-on) 保证落定后 karaoke 逐字点亮恢复。 */
-  #lyricFull.lf-glyph-on:not(.lf-rest-on) .lyric-full-body .lyric-line.cur .ch { color: transparent; text-shadow: none; }
-  /* 粒子→实字聚焦淡入（2026-12-20 用户：交接更自然）：blur→0 像镜头对焦 */
-  @keyframes lf-focus-in { from { filter: blur(3px); } to { filter: blur(0); } }
-  /* 全屏歌词只展示当前行（2026-12-20 用户要求）：其余行隐藏，单行垂直居中 */
-  .lyric-full-body .lyric-line { display: none; }
-  .lyric-full-body .lyric-line.cur { display: block; }
-  .lyric-full-body { justify-content: center; }
-  /* 粒子模式单行上移（2026-12-20 用户：明亮歌词太往下）：body 被封面挤到下半屏，垫底 26vh 把中心抬回视口中线 */
-  .lyric-full-body { padding-bottom: 26vh; }   /* 26vh 实测定标：单行落 56% 屏高（38vh 用户判抬太高、原 5vh 判太往下，2026-12-20） */
-  /* 正常歌词模式（2026-12-20 用户：两种歌词一种粒子一种正常）：多行滚动页、他句暗显、当前句居中高亮 */
-  #lyricFull.lf-normal .lyric-full-body { display: block; padding: 42vh 6vw; zoom: 1; }   /* zoom 会让 scrollIntoView 居中算错（实测比例=zoom 值），正常模式弃 zoom */
-  #lyricFull.lf-normal .lyric-line { display: block; font-size: calc(19px * var(--lfs, 1)); line-height: 1.8; color: rgba(255,255,255,.5); margin: 22px 0; transition: none; }   /* 过渡在 .cur 上永不完结（卡基础值实测），正常模式瞬时切换 */
-  #lyricFull.lf-normal #lyricFullBody .lyric-line.cur { color: #fff; font-size: calc(27px * var(--lfs, 1)); line-height: 1.5; text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 10px rgba(0,0,0,.5); }
+  /* 全屏歌词主体（多行滚动、他句暗显、当前句居中高亮——粒子模式 2027-01-01 移除后为唯一形态） */
+  #lyricFull .lyric-full-body { display: block; padding: 42vh 6vw; zoom: 1; }   /* zoom 会让 scrollIntoView 居中算错（实测比例=zoom 值），正常模式弃 zoom */
+  #lyricFull .lyric-line { display: block; font-size: calc(19px * var(--lfs, 1)); line-height: 1.8; color: rgba(255,255,255,.5); margin: 22px 0; transition: none; }   /* 过渡在 .cur 上永不完结（卡基础值实测），正常模式瞬时切换 */
+  #lyricFull #lyricFullBody .lyric-line.cur { color: #fff; font-size: calc(27px * var(--lfs, 1)); line-height: 1.5; text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 10px rgba(0,0,0,.5); }
   /* 正常模式画布保留：全屏频谱要画（2026-12-20 频谱联动） */
   /* 逐字点唱（2026-12-20）：当前句未唱到的字暗、唱到的字亮白微光 */
   #lyricFullBody .lyric-line.cur .ch { color: rgba(255,255,255,.58); transition: color .12s linear; }   /* 42%→58%：未唱字偏暗粉读不清（2027-01-01 歌词不清晰排查） */

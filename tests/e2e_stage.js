@@ -94,13 +94,6 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     await ev('window.__lf.open(); 1'); await sleep(900);   // 主窗全屏需先打开（本套件原只开舞台）
     await ev('window.__lf.seek(' + (out.curAt + 1.0) + '); 1'); await sleep(500);   // 套件不真播：seek 推进 1s 让 lit 离开行首
     out.karaokeLit = await ev('(() => { const l = document.querySelector("#lyricFullBody .lyric-line.cur"); return l ? l.querySelectorAll(".ch.lit").length : -1; })()');
-    // 模式跟随：主窗切模式 → 舞台跟
-    await ev('document.getElementById("lfModeBtn").click(); 1');
-    await sleep(1500);
-    const mainNormal = await ev('document.getElementById("lyricFull").classList.contains("lf-normal")');
-    const stageNormal = await ev2('document.getElementById("lyricFull").classList.contains("lf-normal")');
-    out.modeFollow = mainNormal === stageNormal;
-    out.mode = stageNormal ? 'normal' : 'particle';
     // Esc 关窗
     ws2.send(JSON.stringify({ id: ++wsId, method: 'Input.dispatchKeyEvent', params: { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 } }));
     ws2.send(JSON.stringify({ id: ++wsId, method: 'Input.dispatchKeyEvent', params: { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 } }));
@@ -115,7 +108,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     console.log('E2E_RESULT', JSON.stringify(out));
     const ok = (
       out.stageMode === true && out.ctrlsHidden === true && out.headHidden === true &&
-      out.lines > 0 && out.cur === true && out.modeFollow === true && out.escClosed === true &&
+      out.lines > 0 && out.cur === true && out.escClosed === true &&
       out.karaokeLit > 0
     );
     console.log('E2E_PASS', ok);

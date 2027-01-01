@@ -3758,7 +3758,6 @@
     if (covFull) {
       $('#lfCover').src = covFull; $('#lfCover').style.display = 'block';
       $('#lfBg').classList.add('has-art'); $('#lfBg').style.setProperty('--lf-art', `url("${covFull}")`);
-      lfLoadPalette(covFull);   // 换曲即跟随封面换色（不等行 tick）
     } else {
       $('#lfCover').style.display = 'none'; $('#lfBg').classList.remove('has-art');
     }
@@ -3792,26 +3791,22 @@
     if (idx < 0) return;
     // 同 idx 但 DOM 里没有 .cur（换曲/换歌词重建过 DOM）也要强制重高亮，否则空感到下一句（2026-12-25 审计）
     if (idx === lastLyricFullIdx && lyricFullBody.querySelector('.lyric-line.cur')) return;
-    if (lfMode === 'normal') {   // 间奏空行不抢高亮：保持上一句（2026-12-20）
-      const elT = lyricFullBody.querySelector(`.lyric-line[data-i="${idx}"]`);
-      if (elT && !(elT.textContent || '').trim()) return;
-    }
+    const elT = lyricFullBody.querySelector(`.lyric-line[data-i="${idx}"]`);   // 间奏空行不抢高亮：保持上一句（2026-12-20）
+    if (elT && !(elT.textContent || '').trim()) return;
     lastLyricFullIdx = idx;
     lyricFullBody.querySelectorAll('.lyric-line').forEach(el => {
       el.classList.remove('cur');
       el.querySelectorAll('.ch.lit').forEach(s => s.classList.remove('lit'));   // 换行清点亮（2026-12-20）
-      const d = Math.abs(parseInt(el.dataset.i, 10) - idx);
-      if (d > 0) { if (lfMode === 'normal') el.style.opacity = ''; else el.style.opacity = String(Math.max(0.12, 0.45 - (d - 1) * 0.1)); }   // 正常模式暗显靠 CSS 色值，inline opacity 会再乘一层变太暗（2026-12-20）
+      el.style.opacity = '';
     });
     const el = lyricFullBody.querySelector(`.lyric-line[data-i="${idx}"]`);
     if (el) { el.classList.add('cur'); el.style.opacity = '1';
-      if (lfMode === 'normal') {   // 正常模式：offsetTop 公式平滑居中（对齐视口中心）+ 回中兜底（后续滚动会盖掉一次落点，2026-12-20）
-        const br = lyricFullBody.getBoundingClientRect();
-        const top = el.offsetTop + el.offsetHeight / 2 - (window.innerHeight * 0.56 - br.top);   // 56% 屏高（2026-12-20 用户定标）
-        lyricFullBody.scrollTo({ top, behavior: 'smooth' });
-        setTimeout(lfCenterCur, 500); setTimeout(lfCenterCur, 900);
-      } else el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      lfSetLine(el); }   // 粒子从该行发出（2026-11-24）
+      // offsetTop 公式平滑居中（对齐视口中心）+ 回中兜底（2026-12-20 用户定标 56% 屏高）
+      const br = lyricFullBody.getBoundingClientRect();
+      const top = el.offsetTop + el.offsetHeight / 2 - (window.innerHeight * 0.56 - br.top);
+      lyricFullBody.scrollTo({ top, behavior: 'smooth' });
+      setTimeout(lfCenterCur, 500); setTimeout(lfCenterCur, 900);
+    }
   }
 
   /* 逐字点唱（2026-12-20）：行内字符按行间隔插值时间轴，唱到哪亮到哪；两模式通用 */
@@ -3837,18 +3832,15 @@
     lyricFullOn = true;
     lyricFullEl.classList.add('show');
     $('#lyricFullBtn').classList.add('on');
-    applyLfMode();   // 打开即应用模式（2026-12-20 两种歌词）
     // 底栏按钮初始态与播放状态同步（2026-11-23）
     $('#lfPlay').classList.toggle('paused', audio.paused);
     $('#lfCover').classList.toggle('spinning', !audio.paused);
-    lfParticlesStart();   // 歌词粒子：从当前高亮行发出（系统减弱动效时自动跳过）
     const t = S.queue[S.currentIndex];
     if (t && !lyricLines.length) loadLyric(t, t._fallbackId, t._fallbackSrc);   // 还没加载过就先拉歌词（完成后 renderLyric→renderLyricFull 自动同步）
     renderLyricFull();
   }
   function closeLyricFull() {
     lyricFullOn = false;
-    lfParticlesStop();   // 停止并清空粒子动画（释放 rAF）
     lastLyricFullIdx = -1;
     lyricFullEl.classList.remove('show');
     $('#lyricFullBtn').classList.remove('on');
@@ -3888,12 +3880,6 @@
     toast('歌词字号：' + LFS_NAMES[lfsIdx]);
   };
   $('#lfStageBtn').onclick = () => { if (window.desktop && window.desktop.stageOpen) window.desktop.stageOpen(); };
-  $('#lfModeBtn').onclick = () => {
-    lfMode = lfMode === 'normal' ? 'particle' : 'normal';
-    try { localStorage.setItem('mhLfMode', lfMode); } catch {}
-    applyLfMode();
-    toast(lfMode === 'normal' ? '歌词：正常（多行滚动）' : '歌词：粒子重组');
-  };
 
   /* ---------- 歌词搜索（2026-12-16）：按「歌名 + 歌手」搜索，结果应用到当前曲目并缓存 ---------- */
   function openLyricSearch() {
@@ -4394,112 +4380,7 @@
   audioEv('play', () => { $('#lfPlay').classList.remove('paused'); if ($('#lfCover').style.display !== 'none') $('#lfCover').classList.add('spinning'); });
   audioEv('pause', () => { $('#lfPlay').classList.add('paused'); $('#lfCover').classList.remove('spinning'); });
 
-  /* ---------- 全屏歌词粒子 v3：歌词行本身由粒子组成，换句流动重组，颜色从封面取色（2026-12-20）---------- */
-  const lfCanvas = document.getElementById('lfParticles');
-  const lfCtx = lfCanvas && lfCanvas.getContext ? lfCanvas.getContext('2d') : null;
-  const lfNoMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const lfFallbackPal = [[255,94,138],[255,255,255],[255,158,184],[255,214,224]];
-  const lfMonoWhite = true;   // 2026-12-20 用户：粒子黑底白字（纯白点阵+纯黑底；封面取色代码保留，改 false 可复开）
-  let lfParts = [], lfRaf = null, lfLastTs = 0, lfSrc = null;
-  let lfAnchor = { x: 0, y: 0 }, lfTrans = null, lfGlyphOn = false;
-  let lfSettledAt = 0, lfRestFadeAt = 0;
-  let lfSpecBuf = null, lfSpecFill = '';   // 全屏频谱联动（2026-12-20）
-  let lfPalette = null, lfPalSrc = '';
-
-  function lfResize() {
-    if (!lfCanvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    lfCanvas.width = Math.round(window.innerWidth * dpr); lfCanvas.height = Math.round(window.innerHeight * dpr);
-    if (lfCtx) lfCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  // 封面取色：crossOrigin 重试采样主色；失败/画布被污染回退默认粉白系
-  function lfLoadPalette(src) {
-    if (!src || src === lfPalSrc) return;
-    lfPalSrc = src;
-    if (lfMonoWhite) { lfPalette = [[255,255,255],[242,242,246],[255,255,255],[214,214,222]]; return; }
-    const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = () => {
-      try {
-        const c = document.createElement('canvas'); c.width = c.height = 48;
-        const g = c.getContext('2d'); g.drawImage(im, 0, 0, 48, 48);
-        const d = g.getImageData(0, 0, 48, 48).data;
-        const bk = {};
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i], gg = d[i + 1], b = d[i + 2];
-          const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-          if (mx < 60 || (mx - mn) / mx < 0.28) continue;   // 跳过过暗/过灰像素
-          const key = (r >> 5) + ',' + (gg >> 5) + ',' + (b >> 5);
-          const o = bk[key] || (bk[key] = { n: 0, r: 0, g: 0, b: 0 });
-          o.n++; o.r += r; o.g += gg; o.b += b;
-        }
-        const top = Object.values(bk).sort((a, b2) => b2.n - a.n).slice(0, 5)
-          .map(o => [Math.round(o.r / o.n), Math.round(o.g / o.n), Math.round(o.b / o.n)]);
-        // 提艳：饱和×1.7+0.12、亮度钳 0.42-0.68 —— 封面派生的鲜明色而非原始暗色
-        const boost = ([r, g, b]) => {
-          const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2;
-          if (mx === mn) return [r, g, b];
-          const d = mx - mn;
-          const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
-          let h = mx === r / 255 ? ((g - b) / 255 / d + (g < b ? 6 : 0)) : mx === g / 255 ? ((b - r) / 255 / d + 2) : ((r - g) / 255 / d + 4);
-          h /= 6;
-          const s2 = Math.min(1, s * 1.7 + 0.12), l2 = Math.min(0.68, Math.max(0.42, l * 1.35 + 0.18));
-          const c2 = (1 - Math.abs(2 * l2 - 1)) * s2, hh = h * 6, x = c2 * (1 - Math.abs((hh % 2) - 1));
-          let r2, g2, b2;
-          if (hh < 1) { r2 = c2; g2 = x; b2 = 0; } else if (hh < 2) { r2 = x; g2 = c2; b2 = 0; }
-          else if (hh < 3) { r2 = 0; g2 = c2; b2 = x; } else if (hh < 4) { r2 = 0; g2 = x; b2 = c2; }
-          else if (hh < 5) { r2 = x; g2 = 0; b2 = c2; } else { r2 = c2; g2 = 0; b2 = x; }
-          const m = l2 - c2 / 2;
-          return [Math.round((r2 + m) * 255), Math.round((g2 + m) * 255), Math.round((b2 + m) * 255)];
-        };
-        lfPalette = top.length >= 2 ? top.map(boost) : lfFallbackPal;
-      } catch (e) { lfPalette = lfFallbackPal; }
-    };
-    im.onerror = () => { lfPalette = lfFallbackPal; };
-    im.src = src;
-  }
-
-  // 字形采样：文字渲染到离屏 canvas 按步进取像素 → 粒子目标点（局部坐标，文字中心为原点）；步长自适应控粒子数
-  function lfSample(text, px, weight, family) {
-    const oc = document.createElement('canvas');
-    const g = oc.getContext('2d');
-    g.font = weight + ' ' + px + 'px ' + family;
-    const w = Math.ceil(g.measureText(text).width) + 8, h = Math.ceil(px * 1.5);
-    oc.width = w; oc.height = h;
-    g.font = weight + ' ' + px + 'px ' + family;
-    g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#fff';
-    g.fillText(text, 4, h / 2);
-    const d = g.getImageData(0, 0, w, h).data;
-    const cap = window.innerWidth < 640 ? 800 : 3200;
-    let n2 = 0;
-    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (d[(y * w + x) * 4 + 3] > 160) n2++;   // 160 阈：剔字形 AA 边缘散点（2026-12-20 锐化）
-    // 整数步长逼近目标密度（分数步长会让 Uint8ClampedArray 取到 undefined → 采样全空，2026-12-20 踩坑）
-    const step = Math.max(1, Math.round(1.2 * Math.sqrt(Math.max(n2, 1) / cap)));   // 1.2 系数（2026-12-20 用户：字再清楚一些：点密到自连成笔画）
-    const pts = [];
-    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) if (d[(y * w + x) * 4 + 3] > 160) pts.push({ x: x - w / 2, y: y - h / 2 });
-    return pts;
-  }
-
-  // 行锚点：Range 取主歌词文本节点的精确包围盒（不含翻译子行）
-  function lfTextRect(el) {
-    const main = el && el.querySelector('.lyric-main');   // 字符 span 化后主文本在 .lyric-main 里（2026-12-20 逐字点唱改造遗留回归：firstChild 已不是文本节点，粒子全哑）
-    if (main) {
-      const rgM = document.createRange(); rgM.selectNodeContents(main);
-      const rM = rgM.getBoundingClientRect();
-      return (rM.width > 4 && rM.height > 4) ? rM : null;
-    }
-    const tn = el && el.firstChild;
-    if (!tn || tn.nodeType !== 3) return null;
-    const rg = document.createRange(); rg.selectNodeContents(tn);
-    const r = rg.getBoundingClientRect();
-    return (r.width > 4 && r.height > 4) ? r : null;
-  }
-
-  // 两种歌词模式（2026-12-20 用户）：particle=粒子重组 / normal=多行滚动页，localStorage 记忆
-  let lfMode = 'particle';
-  try { if (localStorage.getItem('mhLfMode') === 'normal') lfMode = 'normal'; } catch {}
-  // 正常模式当前句居中：offsetTop 标准公式（padding box 自洽，2026-12-20）
+  /* ---------- 全屏歌词（多行滚动单模式——粒子重组 2027-01-01 移除）---------- */
   function lfCenterCur() {
     const cur = lyricFullBody.querySelector('.lyric-line.cur');
     if (!cur) return;
@@ -4508,221 +4389,14 @@
     lyricFullBody.scrollTop = cur.offsetTop + cur.offsetHeight / 2 - (window.innerHeight * 0.56 - br.top);   // 56% 屏高：中线太高、body 中心太低取中（2026-12-20 用户两轮定标）
   }
 
-  function applyLfMode() {
-    const normal = lfMode === 'normal';
-    lyricFullEl.classList.toggle('lf-normal', normal);
-    lyricFullEl.classList.remove('lf-rest-on');
-    const cv = document.getElementById('lfParticles');
-    if (normal) {
-      lyricFullEl.classList.remove('lf-glyph-on'); lfGlyphOn = false;   // 变量同步：切回粒子时 lfGlyphTo 才会补加类
-      lfParts.length = 0; lfTrans = null; lfSettledAt = 0; lfRestFadeAt = 0;
-      if (cv) cv.style.display = 'none';
-    } else {
-      if (cv) cv.style.display = '';
-      if (lyricFullOn) { const el = lyricFullBody.querySelector('.lyric-line.cur'); if (el) lfSetLine(el); }   // 切回粒子：当前行重新凝聚
-    }
-    requestAnimationFrame(() => lfCenterCur());   // 模式切换即居中当前句
-    setTimeout(lfCenterCur, 300); setTimeout(lfCenterCur, 900); setTimeout(lfCenterCur, 1600);   // open 时 .cur 可能还没挂上：兜底回中
-    const btn = document.getElementById('lfModeBtn');
-    if (btn) { btn.textContent = normal ? '✦' : '文'; btn.title = normal ? '切换粒子歌词' : '切换正常歌词（多行滚动）'; }
-  }
-
-  // 换行钩子（highlightLyricFull 调用）：刷新封面色板 + 触发流动重组
-  function lfSetLine(el) {
-    if (!el || lfNoMotion || !lfCtx) return;
-    const cov = $('#lfCover');
-    if (cov && cov.style.display !== 'none' && cov.src) lfLoadPalette(cov.src);
-    lfGlyphTo(el);
-  }
-
-  // 流动重组：旧粒子按 (y,x) 排序映射到新目标点，从左到右交错延迟 + 飞行横向摆动 = 「流动」感
-  function lfGlyphTo(el) {
-    if (lfMode === 'normal') return;   // 正常模式不发粒子（2026-12-20）
-    const tr = lfTextRect(el);
-    if (!tr) return;
-    const cs = getComputedStyle(el);
-    const text = ((el.querySelector('.lyric-main') || el).textContent || '').trim();   // span 化后取整行文本（2026-12-20）
-    if (!text || text.length > 60) return;
-    const px = parseFloat(cs.fontSize) || 31;
-    // 2026-12-29：删除死变量 lfCur（只写不读，粒子渲染从未消费；$('#lfCur') 是 DOM id 同名巧合）
-    let targets = lfSample(text, px, cs.fontWeight || 800, cs.fontFamily || 'sans-serif');
-    if (!targets.length) return;
-    if (targets.length < 150) {   // 字体未就绪采样漏：最多重试 3 次（原无限 600ms 重试空转，2026-12-20）
-      el.__lfRetry = (el.__lfRetry || 0) + 1;
-      if (el.__lfRetry <= 3) setTimeout(() => { if (lyricFullOn) lfGlyphTo(el); }, 600);
-      return;
-    }
-    const pal = lfPalette || lfFallbackPal;
-    const ax = tr.left + tr.width / 2, ay = tr.top + tr.height / 2;
-    lfAnchor = { x: ax, y: ay };
-    lfSrc = { x: tr.left, y: tr.top, w: tr.width, h: tr.height };
-    const nowMs = performance.now();
-    let txMin = 1e9, txMax = -1e9;
-    for (const t of targets) { if (t.x < txMin) txMin = t.x; if (t.x > txMax) txMax = t.x; }
-    const txSpan = Math.max(1, txMax - txMin);
-    // 左入右出（2026-12-20 用户）：新粒子自左侧灌入、左→右按字序点亮；旧粒子右漂淡出、右侧先散
-    const cap = window.innerWidth < 640 ? 900 : 4600;
-    for (const p of lfParts) {
-      if (p.dead) continue;
-      p.dead = true; p.t0 = nowMs;
-      p.sx = p.x; p.sy = p.y;
-      p.fs = (1 - (p.tx - ax - txMin) / txSpan) * 300 + Math.random() * 100;   // 右侧先散
-      p.tx = p.tx + 60 + Math.random() * 160; p.ty = p.ty + (Math.random() - 0.5) * 30;   // 出=向右漂
-      p.delay = Math.random() * 100; p.dur = 150 + Math.random() * 100;
-      p.wob = 3; p.wp = Math.random() * 6.283; p.pc = p.col || pal[0];
-    }
-    // 槽位保护（2026-12-20 实证 bug）：旧粒子未淡出完占池，长行目标点超出剩余槽位
-    // 会让右半拿不到粒子（只左半淡入）——stride 全行均匀抽稀，不缺侧
-    const avail = Math.max(800, cap * 2 - lfParts.length);
-    const stride = Math.max(1, Math.ceil(targets.length / avail));
-    for (let k = 0; k < targets.length; k += stride) {
-      const t = targets[k];
-      const tx = ax + t.x, ty = ay + t.y;
-      const xin = 60 + Math.random() * 180;
-      const jy = (Math.random() - 0.5) * 40;
-      // 弧线控制点（2026-12-20 用户：更自然）：中点+垂直偏移，直线路径太机械
-      const len0 = Math.hypot(xin, jy) || 1, off0 = (Math.random() - 0.5) * 80;
-      const cx = tx - xin / 2 + (-jy / len0) * off0, cy = ty + jy / 2 + (xin / len0) * off0;
-      const p = { x: tx - xin, y: ty + jy,
-        sx: tx - xin, sy: ty + jy, tx: tx, ty: ty, cx: cx, cy: cy,
-        r: 1.7 + Math.random() * 1.3, phase: Math.random() * 6.283, tw: 2 + Math.random() * 4,
-        dead: false, age: 0, delay: ((tx - ax - txMin) / txSpan) * 220 + Math.random() * 90, dur: 480 + Math.random() * 200,   /* 成形提速 350/550→220/480（2027-01-01 缩短散沙期） */
-        wob: 3, wp: Math.random() * 6.283, pc: pal[(Math.random() * pal.length) | 0],
-        col: pal[(Math.random() * pal.length) | 0], t0: nowMs, hx: undefined, hy: undefined, fc: 0,
-        spin: 0, bulge: 14 };
-      p.pc = p.col;
-      lfParts.push(p);
-    }
-    if (lfParts.length > 12000) lfParts.splice(0, lfParts.length - 12000);   // 池硬上限：快换行/搓进度条时旧粒子不落定不清理，无界涨会掉帧（2026-12-25 soak 实测 59 次换行涨到 4.6 万）
-    lfTrans = { t0: nowMs, dur: 750 };   /* 900→750（2027-01-01 成形提速） */ lfSettledAt = nowMs / 1000; lfRestFadeAt = 0; lyricFullEl.classList.remove('lf-rest-on');   // 落定度自切换起算：光带扫过+点径胀在聚拢期同步开跑（实测可读性更好）
-    if (!lfGlyphOn) { lfGlyphOn = true; lyricFullEl.classList.add('lf-glyph-on'); }
-  }
-
-  function lfParticlesStart() {
-    if (!lfCtx || lfNoMotion || lfRaf) return;
-    lfResize();
-    try { eqGraphReady(); } catch {}   // 频谱联动：开全屏即建音图拿 analyser（在线源入图实测有信号不静音，2026-12-20）
-    lfLastTs = performance.now();
-    const stepFn = (ts) => {
-      if (!lyricFullOn) { lfRaf = null; return; }
-      const dt = Math.min(0.05, (ts - lfLastTs) / 1000); lfLastTs = ts;
-      const k = audio.paused ? 0.35 : 1;   // 暂停时粒子减速但不消失
-      const now = ts / 1000;
-      // 过渡期重新锚定（smooth scroll 移动行位置）：整体平移跟随
-      if (lfTrans) {
-        const el = lyricFullBody.querySelector('.lyric-line.cur');
-        const tr = el && lfTextRect(el);
-        if (tr) {
-          const nx = tr.left + tr.width / 2, ny = tr.top + tr.height / 2;
-          const dx = nx - lfAnchor.x, dy = ny - lfAnchor.y;
-          if (dx || dy) { lfAnchor = { x: nx, y: ny }; for (const q of lfParts) { q.tx += dx; q.ty += dy; q.sx += dx; q.sy += dy; } }
-        }
-        if (ts - lfTrans.t0 > lfTrans.dur + 400) lfTrans = null;
-      }
-      lfCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      // 全屏频谱联动（2026-12-20）：底部低饱和频谱条 + bass 能量驱动粒子点径
-      let lfBass = 0;
-      if (eqAnalyser) {
-        if (!lfSpecBuf || lfSpecBuf.length !== eqAnalyser.frequencyBinCount) lfSpecBuf = new Uint8Array(eqAnalyser.frequencyBinCount);
-        eqAnalyser.getByteFrequencyData(lfSpecBuf);
-        for (let bi = 0; bi < 5 && bi < lfSpecBuf.length; bi++) lfBass += lfSpecBuf[bi];
-        lfBass = Math.min(1, (lfBass / (5 * 255)) * 1.7);
-        const W = window.innerWidth, H = window.innerHeight, NS = lfSpecBuf.length;
-        const bw = W / NS;
-        lfSpecFill = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim() || lfSpecFill || '#8ab4ff';
-        lfCtx.save();
-        lfCtx.globalAlpha = 0.14;
-        lfCtx.fillStyle = lfSpecFill;
-        for (let si = 0; si < NS; si++) {
-          const v = lfSpecBuf[si] / 255;
-          const hh = Math.max(2, v * v * H * 0.2);
-          lfCtx.fillRect(si * bw + 1, H - hh, bw - 2, hh);
-        }
-        lfCtx.restore();
-      }
-      // 落定度：trans 结束 0.4s 后 0.5s 淡入实字（now 单位=秒）
-      const restK = lfSettledAt ? Math.max(0, Math.min(1, (now - lfSettledAt - 0.05) / 0.6)) : 0;   // 光带扫过进度
-      if (!lfTrans && !lfSettledAt && lfParts.length) lfSettledAt = now;
-      if (!lfTrans && !lfRestFadeAt && lfParts.length) { lfRestFadeAt = now; lyricFullEl.classList.add('lf-rest-on'); }
-      for (let i = lfParts.length - 1; i >= 0; i--) {
-        const p = lfParts[i];
-        p.age += dt * k;
-        let x, y, a;
-        const pr0 = lfTrans ? Math.min(1, Math.max(0, (ts - p.t0 - p.delay) / p.dur)) : 1;
-        const pr = 1 - Math.pow(1 - pr0, 3);   // cubic-out 滑入渐停（in-out 起步火箭感不自然，2026-12-20）
-        if (pr0 < 1) {
-          // 爆发重组路径：旧字形→爆发点→新字形 二次 Bezier（槽位重叠时轨迹依然可见）
-          const bx = p.bx !== undefined ? p.bx : (p.cx !== undefined ? p.cx : (p.sx + p.tx) / 2);
-          const by = p.by !== undefined ? p.by : (p.cy !== undefined ? p.cy : (p.sy + p.ty) / 2);
-          const u = 1 - pr;
-          x = u * u * p.sx + 2 * u * pr * bx + pr * pr * p.tx;
-          y = u * u * p.sy + 2 * u * pr * by + pr * pr * p.ty;
-          a = p.dead ? Math.max(0, 1 - (ts - p.t0 - (p.fs || 0)) / 700) : Math.max(0, Math.min(1, (ts - p.t0 - p.delay) / 300));   // dead=切换起线性淡出(右侧先散)；新=点燃后 300ms 渐亮
-        } else {
-          x = p.tx + Math.sin(now * p.tw + p.phase) * 0.12;   // 静止微漂（0.12 更稳，2026-12-20）
-          y = p.ty + Math.cos(now * p.tw * 0.8 + p.phase) * 0.12;
-          a = p.dead ? Math.max(0, 1 - (ts - p.t0 - (p.fs || 0)) / 700) : Math.min(1, p.age * 3);   // dead 全程同一条淡出直线（无跳变）
-        }
-        let tf = 0;   // 溶解进度（雾版 2026-12-20）：硬圆点叠实字=硬边双影被否，先胀成雾再平方衰减
-        if (lfRestFadeAt) { tf = Math.min(1, Math.max(0, (now - lfRestFadeAt - 0.05 - (p.phase % 0.2)) / 0.3)); a *= (1 - tf) * (1 - tf); }   // 0.15/0.35/0.55→0.05/0.2/0.3：落定后颗粒尾再挂 ~1s 不干净（2027-01-01 歌词不清晰排查）
-        if (a <= 0.004 && (p.dead || lfRestFadeAt)) { lfParts.splice(i, 1); continue; }   // 零 alpha 即splice：dead 快换行时也清池（原 !lfTrans 阻断→池饱和 20k+→新行 stride 饿到 800=交接破碎空帧，2026-12-20）
-        const tw = 0.90 + 0.10 * Math.sin(now * p.tw * 2.2 + p.phase);
-        const cr = Math.round(p.pc[0] + (p.col[0] - p.pc[0]) * pr);
-        const cg = Math.round(p.pc[1] + (p.col[1] - p.pc[1]) * pr);
-        const cb = Math.round(p.pc[2] + (p.col[2] - p.pc[2]) * pr);
-        // 运动拖尾：3 帧 streak 光带 = 流线感（2026-12-20 增强：单帧尾太短看不见）
-        if (p.hx !== undefined && (Math.abs(x - p.hx) > 0.5 || Math.abs(y - p.hy) > 0.5)) {
-          lfCtx.strokeStyle = 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * tw * 0.32).toFixed(3) + ')';
-          lfCtx.lineWidth = Math.max(0.6, p.r * 0.8);
-          lfCtx.beginPath(); lfCtx.moveTo(p.hx, p.hy); lfCtx.lineTo(x, y); lfCtx.stroke();
-        }
-        p.fc = (p.fc || 0) + 1;
-        if (p.hx === undefined || p.fc % 4 === 0) { p.hx = x; p.hy = y; }
-        p.x = x; p.y = y;
-        lfCtx.beginPath(); lfCtx.arc(x, y, p.r * (1 + 0.35 * restK + 1.6 * Math.sqrt(tf)) * (1 + 0.25 * lfBass), 0, 6.2832);   // 落定点径胀 0.35（用户验收值）；溶解期胀成雾软边（硬点双影被否，2026-12-20）；bass 驱动 +25%（2026-12-20）
-        lfCtx.fillStyle = 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * tw * (0.95 + 0.05 * restK)).toFixed(3) + ')'; lfCtx.fill();   // 落定全 alpha=边缘实（2026-12-20 锐化）
-      }
-      // 换行光带扫过（0.6s 左→右，加色低 alpha）
-      if (restK > 0 && restK < 1 && lfSrc) {
-        const sx0 = lfSrc.x - 70 + (lfSrc.w + 140) * restK;
-        const pw = (lfPalette || lfFallbackPal)[2] || [255, 255, 255];
-        const gr = lfCtx.createLinearGradient(sx0 - 45, 0, sx0 + 45, 0);
-        gr.addColorStop(0, 'rgba(' + pw[0] + ',' + pw[1] + ',' + pw[2] + ',0)');
-        gr.addColorStop(0.5, 'rgba(' + pw[0] + ',' + pw[1] + ',' + pw[2] + ',' + (Math.sin(restK * Math.PI) * 0.08).toFixed(3) + ')');
-        gr.addColorStop(1, 'rgba(' + pw[0] + ',' + pw[1] + ',' + pw[2] + ',0)');
-        lfCtx.globalCompositeOperation = 'lighter';
-        lfCtx.fillStyle = gr;
-        lfCtx.fillRect(sx0 - 45, lfSrc.y - 20, 90, lfSrc.h + 40);
-        lfCtx.globalCompositeOperation = 'source-over';
-      }
-      lfCtx.globalCompositeOperation = 'source-over';
-      lfRaf = requestAnimationFrame(stepFn);
-    };
-    lfRaf = requestAnimationFrame(stepFn);
-  }
-  function lfParticlesStop() {
-    if (lfRaf) { cancelAnimationFrame(lfRaf); lfRaf = null; }
-    lfParts = []; lfSrc = null; lfTrans = null; lfGlyphOn = false; lfRestFadeAt = 0;
-    lyricFullEl.classList.remove('lf-glyph-on'); lyricFullEl.classList.remove('lf-rest-on');
-    if (lfCtx && lfCanvas.width) lfCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-  }
-  window.addEventListener('resize', () => {
-    if (!lyricFullOn) return;
-    lfResize();
-    const el = lyricFullBody.querySelector('.lyric-line.cur');
-    if (el && lfGlyphOn) lfGlyphTo(el);   // 窗口缩放后重新流式聚合
-  });
   // 测试钩子（2026-12-20）：内联脚本非全局作用域，CDP 演示/验证需显式暴露入口
   window.__lf = {
-    open: openLyricFull, close: closeLyricFull, setLine: lfSetLine, pal: lfLoadPalette,
-    parts: () => lfParts.length, palette: () => lfPalette,
+    open: openLyricFull, close: closeLyricFull,
     setLines: (a) => { lyricLines = a; }, setTrans: (a) => { lyricTrans = a; }, render: renderLyricFull,
-    sample: lfSample, textRect: lfTextRect,
-    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length, mode: () => lfMode,
+    t: () => audio.currentTime, seek: (v) => { audio.currentTime = v; }, lines: () => lyricLines.length,
     cacheSet: (t, v) => lyricCacheSet(t, v),   // e2e 预置歌词缓存用（绕开在线 fetch 竞态，2026-12-25）   // 探针用：读时间/跳时间/行数（2026-12-20）
     eqBuild: () => { try { return !!eqGraphReady(); } catch (e) { return 'err:' + e.message; } },
     specSum: () => { if (!eqAnalyser) return -1; const b = new Uint8Array(eqAnalyser.frequencyBinCount); eqAnalyser.getByteFrequencyData(b); let s = 0, m = 0; for (const v of b) { s += v; if (v > m) m = v; } return s + ':' + m; },
-    dbg: () => ({ pool: lfParts.length, live: lfParts.filter(p => !p.dead).length, anchor: lfAnchor, trans: !!lfTrans, glyphOn: lfGlyphOn, hasCur: !!lyricFullBody.querySelector('.lyric-line.cur') }),
   };
 
 window.__loadAndPlay = async (t) => loadAndPlay(t);   // 调试钩子（E2E 验证用，2027-01-01 恢复）
@@ -4752,14 +4426,11 @@ window.__parsePlFile = parsePlaylistFile;   // 调试钩子（E2E 歌单文件�
     setInterval(() => { if (stagePlaying) stageT += 0.1; }, 100);
     lyricFullOn = true;
     lyricFullEl.classList.add('show');
-    applyLfMode();
-    lfParticlesStart();
   window.desktop && window.desktop.onStageState && window.desktop.onStageState((st) => {
       if (!st) return;
       stagePlaying = !!st.playing;
       stageT = st.t;
       window.__stageLast = st;   // 诊断钩子
-      if (st.mode && st.mode !== lfMode) { lfMode = st.mode; applyLfMode(); renderLyricFull(); }   // 模式跟随主窗
       if (st.trackId !== stageTrackId) {
         stageTrackId = st.trackId;
         lyricLines = st.lines || [];
@@ -4779,7 +4450,6 @@ window.__parsePlFile = parsePlaylistFile;   // 调试钩子（E2E 歌单文件�
       const t = S.queue[S.currentIndex] || {};
       window.desktop.stageSend({
         t: audio.currentTime, playing: !audio.paused,
-        mode: lfMode,   // 模式跟随：主窗切粒子/正常舞台同步（2026-12-25 审计）
         trackId: (S.currentIndex || -1) + ':' + (t.onlineId || t.path || t.trackName || ''),
         name: t.trackName || '', artist: t.artistName || '',
         lines: lyricLines, trans: lyricTrans,
