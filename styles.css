@@ -783,3 +783,9 @@
     font-weight: 900; color: var(--muted); margin: 0 3px;
     font-size: inherit; opacity: 0.5;
   }
+
+
+/* 全源搜索来源徽章 + 下载打开位置按钮（2027-01-01） */
+.src-badge { display:inline-block; font-size:10px; padding:1px 5px; border-radius:6px; background:rgba(255,255,255,.14); color:var(--muted); margin-right:6px; vertical-align:1px; }
+.dp-open { background:none; border:none; cursor:pointer; font-size:13px; padding:2px 6px; opacity:.75; }
+.dp-open:hover { opacity:1; }

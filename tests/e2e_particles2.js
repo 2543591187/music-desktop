@@ -4,7 +4,7 @@ const path = require('path');
 const http = require('http');
 const WebSocket = require('ws');
 
-const ROOT = __dirname;
+const ROOT = path.join(__dirname, '..');
 const PORT = 9223;
 const UDD = 'C:/Users/25435/AppData/Roaming/MusicHub E2E';
 const LIB = 'C:\\Users\\25435\\AppData\\Local\\hermes\\cache\\scratch\\music-e2e\\testlib';
@@ -32,7 +32,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   let appProc;
   try {
     appProc = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'),
-      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio',
+      ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio', '--headless',
        '--disable-features=CalculateNativeWinOcclusion'],
       { cwd: ROOT, env: process.env, stdio: 'ignore' });
     appProc.on('exit', (c) => { if (Date.now() - t0 < 115000) console.log('APP_EXIT_early', c); });

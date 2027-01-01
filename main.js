@@ -81,12 +81,11 @@ function mainLogLine(level, args) {
 try { app.setAppUserModelId('com.music-hub.desktop'); } catch {}
 
 let win;
+let winMaxState = false;   // 显式最大化状态：headless 下 isMaximized() flag 不同步（2027-01-01）
 let authMUSICU = null;      // 登录态：仅存内存，不落盘（scratch session）
 let authName = '';
 let drawerView = null;      // 内嵌网页抽屉（登录二维码专用）
 let qqWatchdogTimer = null; // 泵看门狗句柄
-let qqPumpTimer = null;     // 泵句柄（防双泵：重复 open 时先清旧）
-let qqCheckTimer = null;    // doCheck 句柄（同上）
 function qqWatchdogClear() { if (qqWatchdogTimer) { clearInterval(qqWatchdogTimer); qqWatchdogTimer = null; } }
 
 const AUDIO_EXT = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.wav', '.opus', '.wma']);
@@ -202,9 +201,7 @@ function drawerClose() {
   } catch {}
   drawerView = null;
   qqWatchdogClear();
-  // ★ 关模态=停泵：清泵/检查句柄（每 open 都是新闭包，会话状态天然重建，这里不碰）
-  if (qqPumpTimer) { try { clearInterval(qqPumpTimer); } catch {} qqPumpTimer = null; }
-  if (qqCheckTimer) { try { clearInterval(qqCheckTimer); } catch {} qqCheckTimer = null; }
+  // ★ 关模态=停泵：泵由事件驱动（did-finish-load），会话状态每次 open 天然重建
 }
 
 // 2026-11-28：改 async（fs.promises），大库扫描不再阻塞主进程事件循环
@@ -234,7 +231,7 @@ function _wsLog(line) { try { fs.appendFileSync(debugLogPath('win_state_debug.lo
 function saveWinState() {
   if (!win || win.isDestroyed()) { _wsLog('saveWinState skipped: win missing/destroyed'); return; }
   try {
-    const maxed = win.isMaximized();
+    const maxed = winMaxState;
     const b = maxed ? (lastNormalBounds || win.getBounds()) : win.getBounds();
     if (!maxed) lastNormalBounds = b;
     fs.writeFileSync(WIN_STATE_FILE, JSON.stringify({ bounds: b, maximized: maxed }));
@@ -276,7 +273,7 @@ function createWindow() {
         win.setBounds(ws.bounds);
         lastNormalBounds = ws.bounds;
         _wsLog('RESTORED -> ' + JSON.stringify(ws.bounds) + ' maxed=' + ws.maximized);
-        if (ws.maximized) setTimeout(() => { try { win.maximize(); } catch {} }, 400);
+        if (ws.maximized) setTimeout(() => { try { win.maximize(); winMaxState = true; } catch {} }, 400);
       } catch {}
     } else {
       _wsLog('RESTORED skipped: bounds off all displays');
@@ -302,9 +299,10 @@ function createWindow() {
   win.loadFile('index.html');
 
   // 最大化状态同步给渲染层（图标切换）
-  win.on('maximize', () => win.webContents.send('win:max-state', true));
-  win.on('unmaximize', () => win.webContents.send('win:max-state', false));
-
+  win.on('maximize', () => { winMaxState = true; win.webContents.send('win:max-state', true); });
+  win.on('unmaximize', () => { winMaxState = false; win.webContents.send('win:max-state', false); });
+  // 舞台窗开关状态同步（主窗重载不丢门控，2027-01-01）
+  win.webContents.on('did-finish-load', () => sendStageOpen(!!stageWin && !stageWin.isDestroyed()));
   // 外部链接交给系统浏览器 + 窗内导航拦截（2026-12-29 加固）
   hardenWC(win.webContents, { openExternal: true });
 
@@ -412,17 +410,6 @@ async function initUpdater() {
     try { await autoUpdater.checkForUpdates(); } catch (e) { try { mainLogLine('error', ['[update] check failed', e.message]); } catch {} }
   } catch (e) { try { mainLogLine('error', ['[update] init failed', e.message]); } catch {} }
 }
-ipcMain.handle('update:check', async () => {
-  if (!autoUpdater) return { state: 'dev', detail: '开发模式（未打包）：无更新渠道' };
-  try {
-    await autoUpdater.checkForUpdates();
-    return { state: 'checked', detail: '已检查最新 Release' };
-  } catch (e) { return { state: 'error', detail: e.message }; }
-});
-ipcMain.on('update:install', () => {
-  if (!autoUpdater) return;
-  try { autoUpdater.quitAndInstall(); } catch (e) { try { mainLogLine('error', ['[update] install failed', e.message]); } catch {} }
-});
 
 app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
@@ -625,6 +612,8 @@ ipcMain.handle('mini:toggle', () => {
 // 桌面歌词窗口（2026-12-13）：置顶悬浮显示当前歌词行，可拖动，悬停关闭
 // 舞台歌词输出（2026-12-20）：投投影/LED 第二屏的全屏歌词窗（无边框黑底，状态由主窗推送）
 let stageWin = null;
+// 舞台窗开/关 → 通知主窗（主窗 250ms 推送仅在舞台窗打开时发送，2027-01-01 门控）
+function sendStageOpen(open) { if (win && !win.isDestroyed()) win.webContents.send('stage:open-changed', open); }
 ipcMain.handle('stage:open', () => {
   if (stageWin && !stageWin.isDestroyed()) { try { stageWin.focus(); } catch {} return true; }
   const ds = screen.getAllDisplays();
@@ -636,8 +625,9 @@ ipcMain.handle('stage:open', () => {
   });
   hardenWC(stageWin.webContents);
   stageWin.loadFile(path.join(__dirname, 'index.html'), { query: { stage: '1' } });
+  sendStageOpen(true);
   stageWin.once('ready-to-show', () => { if (stageWin && !stageWin.isDestroyed()) stageWin.show(); });
-  stageWin.on('closed', () => { stageWin = null; });
+  stageWin.on('closed', () => { stageWin = null; sendStageOpen(false); });
   return true;
 });
 ipcMain.on('stage:close', () => { if (stageWin && !stageWin.isDestroyed()) { try { stageWin.close(); } catch {} } });
@@ -749,20 +739,6 @@ ipcMain.handle('cache:clear', async () => {
   const after = CACHE_DIRS.reduce((s, d) => s + sz(d), 0);
   return { ok: true, freed: Math.max(0, before - after) };
 });
-// 睡眠定时到期通知（2026-11-15）
-ipcMain.on('timer:done', () => {
-  if (win && !win.isDestroyed()) win.webContents.send('timer:notify', { action: 'stop' });
-});
-// 导出触发（2026-11-15）
-ipcMain.handle('export:start', async () => {
-  // 导出由渲染层 Blob download 完成，主进程负责打开文件夹或验证路径
-  const dir = await require('electron').dialog.showOpenDialog(win, {
-    title: '选择导出文件夹',
-    properties: ['openDirectory', 'createDirectory'],
-  });
-  if (dir.canceled) return false;
-  return dir.filePaths[0];
-});
 // 托盘图标换成当前歌曲封面（小图，失败保持默认音符图标）
 function updateTrayCover(cover) {
   if (!tray || !cover || cover === trayCoverLast) return;
@@ -809,13 +785,14 @@ function createTray() {
 ipcMain.on('win:minimize', () => { if (win && !win.isDestroyed()) win.minimize(); });   // 最小化 = 标准最小化到任务栏（2026-10-22 修：原 hide() 会把窗口彻底藏起来，而托盘图标默认在系统"隐藏图标"溢出区，用户找不回窗口）
 ipcMain.on('win:maximize', () => {
   if (!win) return;
-  win.isMaximized() ? win.unmaximize() : win.maximize();
+  winMaxState = !winMaxState;
+  winMaxState ? win.maximize() : win.unmaximize();
+  win.webContents.send('win:max-state', winMaxState);   // 显式状态推送：headless 事件不发/flag 不同步（2027-01-01）
 });
 ipcMain.on('win:close', () => win && win.close());
 ipcMain.on('win:hide', () => {   // 2026-11-28：标题栏「后台播放」——隐藏窗口继续播，Ctrl+Shift+V 或点托盘恢复
   if (win && !win.isDestroyed()) win.hide();
 });
-ipcMain.handle('win:is-maximized', () => (win ? win.isMaximized() : false));
 
 /* ---- 本地音乐库 IPC ---- */
 function libTrack(p, folder) {
@@ -826,17 +803,22 @@ function libTrack(p, folder) {
 const mm = require('music-metadata');
 const nodeID3 = require('node-id3');
 const tagCache = new Map();
+// 标签缓存读取（enrichTags / lib:raw-tags 共用，2027-01-01 去重）：mtime 变才重解析，命中直接用
+async function readTagsCached(pth) {
+  const st = fs.statSync(pth);
+  let c = tagCache.get(pth);
+  if (!c || c.mtime !== st.mtimeMs) {
+    const m = await mm.parseFile(pth, { duration: false });
+    const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
+    c = { mtime: st.mtimeMs, artist, album: m.common.album || '', title: m.common.title || '' };
+    tagCache.set(pth, c);
+  }
+  return c;
+}
 async function enrichTags(tracks) {
   for (const t of tracks) {
     try {
-      const st = fs.statSync(t.path);
-      let c = tagCache.get(t.path);
-      if (!c || c.mtime !== st.mtimeMs) {
-        const m = await mm.parseFile(t.path, { duration: false });
-        const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
-        c = { mtime: st.mtimeMs, artist, album: m.common.album || '', title: m.common.title || '' };
-        tagCache.set(t.path, c);
-      }
+      const c = await readTagsCached(t.path);
       if (c.artist) t.artistName = c.artist;
       if (c.album) t.album = c.album;
     } catch { /* 解析失败保留文件名兜底 */ }
@@ -850,14 +832,7 @@ ipcMain.handle('lib:raw-tags', async (_e, paths) => {
   const out = {};
   for (const pth of list) {
     try {
-      const st = fs.statSync(pth);
-      let c = tagCache.get(pth);
-      if (!c || c.mtime !== st.mtimeMs) {
-        const m = await mm.parseFile(pth, { duration: false });
-        const artist = Array.isArray(m.common.artist) ? m.common.artist.join('/') : (m.common.artist || '');
-        c = { mtime: st.mtimeMs, artist, album: m.common.album || '', title: m.common.title || '' };
-        tagCache.set(pth, c);
-      }
+      const c = await readTagsCached(pth);
       out[pth] = { title: c.title || '', artist: c.artist || '', album: c.album || '' };
     } catch { out[pth] = null; }
   }
@@ -930,13 +905,6 @@ ipcMain.handle('lib:open-folder', async () => {
   });
   if (res.canceled || !res.filePaths[0]) return null;
   const dir = res.filePaths[0];
-  const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
-  await enrichTags(tracks);
-  startLibWatch(dir);
-  return { dir, tracks };
-});
-ipcMain.handle('lib:scan', async (_e, dir) => {
-  if (typeof dir !== 'string' || !fs.existsSync(dir)) return null;
   const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
   await enrichTags(tracks);
   startLibWatch(dir);
@@ -1073,8 +1041,90 @@ async function batchCover(ids) {
     return map;
   } catch { return {}; }
 }
+// 网易云曲目 → 应用内 track 形状（duration 毫秒；cover 由调用方给：搜索/艺人页用 batchCover，歌单详情用内联 album.picUrl）
+function mapNeSong(it, cover) {
+  return {
+    source: 'ne',
+    onlineId: String(it.id),
+    trackName: it.name || '',
+    artistName: (it.artists || []).map(a => a.name).join('/'),
+    artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
+    collectionName: (it.album && it.album.name) || '',
+    duration: it.duration || 0,
+    cover: cover || '',
+  };
+}
+
+ipcMain.handle('lib:scan', async (_e, dir) => {
+  if (typeof dir !== 'string' || !fs.existsSync(dir)) return null;
+  const tracks = (await scanMusicDir(dir)).map(p => libTrack(p, path.basename(path.dirname(p.path))));
+  await enrichTags(tracks);
+  startLibWatch(dir);
+  return { dir, tracks };
+});
+
+/* ---------- 2027-01-01 新功能：登录态导入 / 歌单文件导入 / 下载打开位置 ---------- */
+ipcMain.handle('login:import-state', async () => {
+  try {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: '导入登录态',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (canceled || !filePaths || !filePaths[0]) return null;   // 取消 → 静默
+    const st = JSON.parse(fs.readFileSync(filePaths[0], 'utf8'));
+    const sess = authSess();
+    let qq = 0, ne = 0;
+    if (st.qq) {   // 格式 'k=v; k=v'（readQQCookies 原样导出）→ 写回 4 个 QQ cookie 域
+      for (const pair of String(st.qq).split(';')) {
+        const ix = pair.indexOf('=');
+        if (ix < 1) continue;
+        const name = pair.slice(0, ix).trim(), value = pair.slice(ix + 1).trim();
+        if (!name) continue;
+        for (const url of QQ_COOKIE_URLS) { try { await sess.cookies.set({ url, name, value }); qq++; } catch {} }
+      }
+    }
+    if (st.ne) {   // 网易云 cookie 值做过 encodeURIComponent → 解码写回
+      for (const pair of String(st.ne).split(';')) {
+        const ix = pair.indexOf('=');
+        if (ix < 1) continue;
+        const name = pair.slice(0, ix).trim();
+        let value = pair.slice(ix + 1).trim();
+        try { value = decodeURIComponent(value); } catch {}
+        if (!name) continue;
+        try { await sess.cookies.set({ url: 'https://music.163.com', name, value }); ne++; } catch {}
+      }
+    }
+    if (ne) await refreshAuthState();   // 同步内存态（抽屉即时显示已登录）
+    return { ok: true, qq: qq > 0, ne: ne > 0 };
+  } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
+});
+
+ipcMain.handle('pl:import-file', async () => {
+  try {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: '导入歌单文件',
+      filters: [
+        { name: '歌单文件', extensions: ['json', 'm3u', 'csv'] },
+        { name: '全部文件', extensions: ['*'] },
+      ],
+    });
+    if (canceled || !filePaths || !filePaths[0]) return null;   // 取消 → 静默
+    const p = filePaths[0];
+    return {
+      name: path.basename(p).replace(/\.[^.]+$/, ''),
+      ext: (path.extname(p) || '').slice(1).toLowerCase(),
+      text: fs.readFileSync(p, 'utf8'),
+    };
+  } catch (e) { return { name: '', ext: '', text: '', err: String((e && e.message) || e) }; }
+});
+
+ipcMain.handle('dl:open-folder', (_e, p) => {
+  try { if (p && typeof p === 'string') { shell.showItemInFolder(p); return true; } } catch {}
+  return false;
+});
+
+
 ipcMain.handle('net:search', async (_e, word, page, num) => {
-  console.log('[IPC] net:search called with word:', word);
   const limit = num || 50;
   const ck = 'ne|' + word + '|' + page + '|' + limit;
   const hit = searchCacheGet(ck);            // 短缓存命中直接返回（2026-12-29）
@@ -1085,16 +1135,7 @@ ipcMain.handle('net:search', async (_e, word, page, num) => {
     const songs = (j.result && j.result.songs) || [];
     const total = (j.result && j.result.songCount) || songs.length;
     const coverMap = await batchCover(songs.map(s => s.id));
-    const tracks = songs.map(it => ({
-      source: 'ne',
-      onlineId: String(it.id),
-      trackName: it.name || '',
-      artistName: (it.artists || []).map(a => a.name).join('/'),
-      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
-      collectionName: (it.album && it.album.name) || '',
-      duration: it.duration || 0,
-      cover: coverMap[it.id] || '',
-    }));
+    const tracks = songs.map(it => mapNeSong(it, coverMap[it.id]));
     const out = { tracks, total };
     searchCacheSet(ck, out);                 // 只缓存成功结果（2026-12-29）
     return out;
@@ -1126,16 +1167,7 @@ ipcMain.handle('net:artist-songs', async (_e, artistId, artistName, limit) => {
     const total = songs.length;
     const top = songs.slice(0, limit || 30);
     const coverMap = await batchCover(top.map(s => s.id));
-    const tracks = top.map(it => ({
-      source: 'ne',
-      onlineId: String(it.id),
-      trackName: it.name || '',
-      artistName: (it.artists || []).map(a => a.name).join('/'),
-      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
-      collectionName: (it.album && it.album.name) || '',
-      duration: it.duration || 0,
-      cover: coverMap[it.id] || '',
-    }));
+    const tracks = top.map(it => mapNeSong(it, coverMap[it.id]));
     return { tracks, total };
   } catch (e) { console.log('[net:artist-songs] failed:', e.message); return { tracks: [], total: 0 }; }
 });
@@ -1159,16 +1191,7 @@ ipcMain.handle('net:playlist-tracks', async (_e, id) => {
   try {
     const j = await netJson('https://music.163.com/api/playlist/detail?id=' + encodeURIComponent(String(id)));
     const pl = j.result || {};
-    const tracks = (pl.tracks || []).map(it => ({
-      source: 'ne',
-      onlineId: String(it.id),
-      trackName: it.name || '',
-      artistName: (it.artists || []).map(a => a.name).join('/'),
-      artistIds: (it.artists || []).map(a => String(a.id || '')).filter(Boolean),
-      collectionName: (it.album && it.album.name) || '',
-      duration: it.duration || 0,
-      cover: (it.album && it.album.picUrl) || ''
-    }));
+    const tracks = (pl.tracks || []).map(it => mapNeSong(it, (it.album && it.album.picUrl) || ''));
     return { name: pl.name || '', tracks };
   } catch (e) { console.log('[net:playlist-tracks] failed:', e.message); return { name: '', tracks: [] }; }
 });
@@ -1302,13 +1325,7 @@ ipcMain.handle('net:song-details', async (_e, ids) => {
 ipcMain.handle('net:lyric', async (_e, id) => {
   try {
     const j = await netJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(id)}&lv=0`);
-    const lrc = (j.lrc && j.lrc.lyric) || null;
-    if (lrc) {
-      // Log first lyric line for debugging
-      const firstLine = lrc.split('\n').find(l => l.includes(']'));
-      console.log(`[lyric] id=${id} firstLine=${firstLine ? firstLine.substring(0, 60) : 'none'}`);
-    }
-    return lrc;
+    return (j.lrc && j.lrc.lyric) || null;
   } catch (e) {
     console.log(`[lyric] official failed for id=${id}:`, e.message);
     try {
@@ -1333,10 +1350,7 @@ ipcMain.handle('net:tlyric', async (_e, id) => {
 ipcMain.handle('net:image', async (_e, url) => {
   try {
     if (!/^https?:\/\//i.test(String(url || ''))) return null;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' }, signal: ctrl.signal });
-    clearTimeout(timer);
+    const r = await fetchT(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' } });
     if (!r.ok) return null;
     const buf = Buffer.from(await r.arrayBuffer());
     if (!buf.length || buf.length > 12 * 1024 * 1024) return null;
@@ -1371,21 +1385,14 @@ ipcMain.handle('lib:read-lrc', (_e, audioPath) => {
 });
 
 /* ---- QQ 音乐（官方 Web API 直连，免 key）---- */
-// 实测 2026-09：搜索/歌词/封面/播放 全链路 200。
-// 播放 vkey 仅免费歌曲可解析（VIP 歌曲返回 104003，需登录 cookie）。
+// 实测 2026-09：搜索/歌词/封面 全链路 200。
 const QQ_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 async function qqJson(url, opts) {
-  // 15s 超时（2026-12-07 修复）：原先无超时，QQ 接口挂起时渲染层会无限等待；与 netJson 对齐。
-  // 调用方若自带 opts.signal 则优先用调用方的
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const r = await fetch(url, Object.assign({
-      headers: { 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/' },
-      signal: ctrl.signal,
-    }, opts || {}));
-    return await r.json();
-  } finally { clearTimeout(timer); }
+  // 15s 超时（fetchT 统一封装，2026-12-29）：QQ 接口挂起时渲染层不再无限等待，与 netJson 对齐
+  const r = await fetchT(url, Object.assign({
+    headers: { 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/' },
+  }, opts || {}));
+  return await r.json();
 }
 // 搜索：官方 soso 接口，真分页每页 50；封面直接拼官方 CDN URL（pmid 去版本后缀）
 ipcMain.handle('qq:search', async (_e, word, page) => {
@@ -1402,7 +1409,7 @@ ipcMain.handle('qq:search', async (_e, word, page) => {
       trackName: it.name || '',
       artistName: (it.singer || []).map(a => a.name).join('/'),
       collectionName: (it.album && it.album.name) || '',
-      duration: it.interval || 0,            // 秒
+      duration: (it.interval || 0) * 1000,        // 秒→毫秒，与 qqTrackFromSong/网易字段对齐
       cover: it.album && it.album.pmid
         ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + String(it.album.pmid).replace(/_\d+$/, '') + '.jpg'
         : '',
@@ -1414,17 +1421,20 @@ ipcMain.handle('qq:search', async (_e, word, page) => {
     return out;
   } catch (e) { console.log('[qq:search] failed:', e.message); return { tracks: [], total: 0 }; }
 });
-// 整曲地址：musicu.fcg vkey 直连。未登录仅免费歌可解析；带 QQ 登录 cookie 后 VIP 歌也可解析
+// QQ cookie：持久化/清除的名称 + 扫描域（readQQCookies / qq:auth:logout / persistQQCookies 共用）
+const QQ_COOKIE_NAMES = ['uin', 'wxuin', 'p_skey', 'skey', 'qqmusic_key', 'qzone_vinfo', 'pt_uin', 'pt_p_skey', 'pt_skey'];
+const QQ_COOKIE_URLS = ['https://y.qq.com', 'https://xui.ptlogin2.qq.com', 'https://ptlogin2.qq.com', 'https://qq.com'];
+// 读取 QQ 登录 cookie（歌单接口要的 uin/p_skey；播放走酷我、不需 cookie）
 async function readQQCookies() {
   const map = {};
   // 合并 y.qq.com、ptlogin 与 .qq.com 域：新版扫码登录的 qqmusic_key 写在 .qq.com 域
-  for (const url of ['https://y.qq.com', 'https://xui.ptlogin2.qq.com', 'https://ptlogin2.qq.com', 'https://qq.com']) {
+  for (const url of QQ_COOKIE_URLS) {
     try {
       const list = await authSess().cookies.get({ url }).catch(() => []);
       (Array.isArray(list) ? list : []).forEach(c => { map[c.name] = c.value; });
     } catch (e) { console.log('[qq:cookies] read failed for ' + url + ':', e.message); }
   }
-  // ptlogin 域 cookie 带 pt_ 前缀，映射成 vkey/歌单接口要的 uin/p_skey
+  // ptlogin 域 cookie 带 pt_ 前缀，映射成歌单接口要的 uin/p_skey
   if (!map.uin && map.pt_uin) map.uin = map.pt_uin;
   if (!map.p_skey && map.pt_p_skey) map.p_skey = map.pt_p_skey;
   return map;
@@ -1433,25 +1443,16 @@ async function readQQCookies() {
    实测能解 QQ/网易 VIP 锁定的周杰伦曲目（《断了的弦》《七里香》《晴天》返回可播 FLAC/MP3 签名直链）。
    2026-12-30 起为唯一直播音源：QQ/网易搜索到的曲目播放全走这里解析（已去源兜底、去免费源）。 ---- */
 ipcMain.handle('kw:resolve', async (_e, word, quality) => {
-  const https = require('https');
   const br = quality || '320k';
   const url = `https://oiapi.net/api/Kuwo?msg=${encodeURIComponent(String(word || ''))}&br=${encodeURIComponent(br)}&n=1`;
-  // 用 Node https 模块新建连接拉取（与全局 fetch 等效）。注：oiapi 对个别查询串（如「歌名 歌手」词序）会返回
+  // fetchT 统一超时（15s，2027-01-01）：原手写 https.get+攒 body。注：oiapi 对个别查询串（如「歌名 歌手」词序）会返回
   // code=-2，换「歌手 歌名」词序常能解——词序重试在渲染层 resolvePlayUrl 里做（2026-12-29 实测《断了的弦》）。
-  const getBody = (u) => new Promise((resolve, reject) => {
-    const req = https.get(u, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }, timeout: 15000 }, (res) => {
-      let data = '';
-      res.on('data', (c) => { data += c; });
-      res.on('end', () => resolve({ status: res.statusCode, body: data }));
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-  });
   let lastCode = '';
   // oiapi 公共接口偶发 code!=1（搜索后端抖动/限流），重试退避最多 3 次
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const { body } = await getBody(url);
+      const r = await fetchT(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' } });
+      const body = await r.text();
       let j = null;
       try { j = JSON.parse(body); } catch { j = null; }
       lastCode = j && j.code != null ? String(j.code) : 'parse_err';
@@ -1779,11 +1780,10 @@ ipcMain.on('qq:auth:refresh', async () => {
 });
 ipcMain.handle('qq:auth:logout', async () => {
   try {
-    const QQ_NAMES = ['uin', 'wxuin', 'p_skey', 'skey', 'qqmusic_key', 'qzone_vinfo', 'pt_uin', 'pt_p_skey', 'pt_skey'];
-    for (const url of ['https://y.qq.com/', 'https://xui.ptlogin2.qq.com/', 'https://ptlogin2.qq.com/', 'https://qq.com/']) {
-      const list = await authSess().cookies.get({ url: url.replace(/\/$/, '') }).catch(() => []);
+    for (const url of QQ_COOKIE_URLS) {
+      const list = await authSess().cookies.get({ url }).catch(() => []);
       for (const c of list) {
-        if (!QQ_NAMES.includes(c.name)) continue;
+        if (!QQ_COOKIE_NAMES.includes(c.name)) continue;
         try { await authSess().cookies.remove(url, c.name); } catch {}
       }
     }
@@ -1817,25 +1817,31 @@ function qqTrackFromSong(it) {
       : '',
   };
 }
+// QQ 歌单列表（GetPlaylistByUin，需登录 cookie；qq:sync-playlists / auto:sync-playlists 共用）
+// dropFav：是否剔除「我喜欢的音乐」（手动同步视图剔除，自动同步全量保留）
+async function fetchQQPlaylists(ck, dropFav) {
+  const cookie = Object.entries(ck).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
+  const r = await fetchT('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json;charset=UTF-8', 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/', Cookie: cookie },
+    body: JSON.stringify({ 'music.musicasset.PlaylistBaseRead': { method: 'GetPlaylistByUin', module: 'music.musicasset.PlaylistBaseRead', param: { uin: ck.uin } } }),
+  });
+  const j = await r.json();
+  const d = j['music.musicasset.PlaylistBaseRead'] && j['music.musicasset.PlaylistBaseRead'].data;
+  const arr = (d && (d.v_playlist || d.playlist)) || [];
+  return arr
+    .filter(p => p && p.tid && !(dropFav && /我喜欢的音乐|我喜欢$/.test(p.dirName || '')))
+    .map(p => ({ id: String(p.tid), name: p.dirName || '歌单', count: p.songNum || 0 }));
+}
+
 ipcMain.handle('qq:sync-playlists', async () => {
   const ck = await readQQCookies();
   if (!ck.uin || !(ck.p_skey || ck.qqmusic_key)) return { playlists: [], loggedIn: false };
   try {
-    const cookie = Object.entries(ck).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
-    const r = await fetchT('https://u.y.qq.com/cgi-bin/musicu.fcg', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json;charset=UTF-8', 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/', Cookie: cookie },
-      body: JSON.stringify({ 'music.musicasset.PlaylistBaseRead': { method: 'GetPlaylistByUin', module: 'music.musicasset.PlaylistBaseRead', param: { uin: ck.uin } } }),
-    });
-    const j = await r.json();
-    const d = j['music.musicasset.PlaylistBaseRead'] && j['music.musicasset.PlaylistBaseRead'].data;
-    const arr = (d && (d.v_playlist || d.playlist)) || [];
-    const playlists = arr
-      .filter(p => p && p.tid && !/我喜欢的音乐|我喜欢$/.test(p.dirName || ''))
-      .map(p => ({ id: String(p.tid), name: p.dirName || '歌单', count: p.songNum || 0 }));
-    return { playlists, loggedIn: true };
+    return { playlists: await fetchQQPlaylists(ck, true), loggedIn: true };
   } catch { return { playlists: [], loggedIn: true }; }
 });
+
 ipcMain.handle('qq:playlist-tracks', async (_e, disstid) => {
   if (!disstid) return { tracks: [], name: '' };
   try {
@@ -1861,16 +1867,15 @@ ipcMain.handle('qq:playlist-tracks', async (_e, disstid) => {
 });
 // QQ 登录 cookie 持久化（uin/p_skey 是会话 cookie，固化到磁盘，重启免扫码）
 async function persistQQCookies() {
-  const QQ_NAMES = ['uin', 'wxuin', 'p_skey', 'skey', 'qqmusic_key', 'qzone_vinfo', 'pt_uin', 'pt_p_skey', 'pt_skey'];
   try {
     const now = Date.now() / 1000;
     const target = Math.floor(now + LOGIN_COOKIE_TTL);
     let changed = 0;
-    for (const url of ['https://y.qq.com', 'https://xui.ptlogin2.qq.com', 'https://ptlogin2.qq.com', 'https://qq.com']) {
+    for (const url of QQ_COOKIE_URLS) {
       const list = await authSess().cookies.get({ url }).catch(() => []);
       if (!Array.isArray(list)) continue;
       for (const c of list) {
-        if (!QQ_NAMES.includes(c.name)) continue;
+        if (!QQ_COOKIE_NAMES.includes(c.name)) continue;
         if (c.expirationDate && c.expirationDate > now) continue;
         const o = { url: url + '/', name: c.name, value: c.value, path: c.path || '/', expirationDate: target };
         if (c.domain) o.domain = c.domain;
@@ -1947,24 +1952,8 @@ async function seedAuthOnce() {
 }
 async function readAuthCookies() {
   // 读 persist:auth 分区里 music.163.com 的 cookie（登录抽屉与该分区共享）。
-  // 注意：Electron 33 移除了 session.getCookies()，必须用 session.cookies.get({url})。
-  const sess = authSess();
-  const list = await new Promise((resolve) => {
-    const url = 'https://music.163.com';
-    const fallback = () => resolve([]);
-    try {
-      if (sess.cookies && typeof sess.cookies.get === 'function') {
-        // Electron 33+ 新 API：返回 Promise<Array<Cookie>>
-        Promise.resolve(sess.cookies.get({ url })).then(resolve).catch(fallback);
-        return;
-      }
-    } catch { /* fall through */ }
-    try {
-      // 旧版回退：session.getCookies(filter)
-      Promise.resolve(sess.getCookies({ url })).then(resolve).catch(fallback);
-      return;
-    } catch { resolve([]); }
-  });
+  // Electron 45：session.cookies.get 是唯一 API（33 移除旧 getCookies，回退路径是死代码）。
+  const list = await authSess().cookies.get({ url: 'https://music.163.com' }).catch(() => []);
   const map = {};
   (Array.isArray(list) ? list : []).forEach(c => { map[c.name] = c.value; });
   // 内存兜底：抽屉不可达时，用 doCheck 成功时缓存的 authMUSICU 继续提供登录态。
@@ -1972,6 +1961,7 @@ async function readAuthCookies() {
   if (!map.nickname && authName) map.nickname = authName;
   return map;
 }
+
 async function refreshAuthState() {
   const c = await readAuthCookies();
   authMUSICU = c.MUSIC_U || null;
@@ -2040,6 +2030,11 @@ ipcMain.handle('auth:status', async () => refreshAuthState());
 ipcMain.on('auth:cancel-login', () => {
   drawerClose();
 });
+// 网易云扫码「换一张新码」（2027-01-01 补桥）：重载登录页，did-finish-load 触发 pumpQr 抓新码
+// （与 auth:open 内过期自动刷新同机制；渲染层 qrRefreshBtn 一直在调这座桥，只是此前不存在）
+ipcMain.on('ne:auth:refresh', () => {
+  if (drawerView && !drawerView.isDestroyed()) { try { drawerView.webContents.loadURL('https://music.163.com/#/login'); } catch {} }
+});
 // 用户点「收起」按钮：移除主窗口右侧内嵌抽屉
 ipcMain.on('drawer:close', () => drawerClose());
 ipcMain.handle('auth:logout', async () => {
@@ -2067,13 +2062,9 @@ async function neApiGet(path) {
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('; ');
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    const res = await fetch('https://music.163.com' + path, {
+    const res = await fetchT('https://music.163.com' + path, {
       headers: { Cookie: cookie, 'User-Agent': NE_UA, 'Referer': 'https://music.163.com/' },
-      signal: ctrl.signal,
     });
-    clearTimeout(timer);
     const text = await res.text();
     try { return JSON.parse(text); } catch { return null; }
   } catch { return null; }
@@ -2157,16 +2148,7 @@ ipcMain.handle('auto:sync-playlists', async () => {
   try {
     const ck = await readQQCookies();
     if (ck.uin && (ck.p_skey || ck.qqmusic_key)) {
-      const cookie = Object.entries(ck).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
-      const r = await fetchT('https://u.y.qq.com/cgi-bin/musicu.fcg', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json;charset=UTF-8', 'User-Agent': QQ_UA, 'Referer': 'https://y.qq.com/', Cookie: cookie },
-        body: JSON.stringify({ 'music.musicasset.PlaylistBaseRead': { method: 'GetPlaylistByUin', module: 'music.musicasset.PlaylistBaseRead', param: { uin: ck.uin } } }),
-      });
-      const j = await r.json();
-      const d = j['music.musicasset.PlaylistBaseRead'] && j['music.musicasset.PlaylistBaseRead'].data;
-      const arr = (d && (d.v_playlist || d.playlist)) || [];
-      out.qq = arr.filter(p => p && p.tid).map(p => ({ id: String(p.tid), name: p.dirName || '歌单', count: p.songNum || 0 }));
+      out.qq = await fetchQQPlaylists(ck, false);
     }
   } catch (e) { console.log('[auto:sync] qq failed:', e.message); }
   try {

@@ -33,6 +33,7 @@
       <div class="src-toggle">
         <button class="src-btn active" data-src="ne">网易云音乐</button>
         <button class="src-btn" data-src="qq">QQ 音乐</button>
+<button class="src-btn" data-src="all">全源</button>
       </div>
 
       <nav class="nav">
@@ -170,7 +171,7 @@
 
   <!-- 批量下载进度面板（2026-10-25） -->
   <div id="dlPanel">
-    <div class="dp-head"><span id="dpTitle">批量下载</span><label class="dp-lib" id="dpLibWrap" title="下载文件直接存进本地音乐库（自动收录，可离线播放）"><input type="checkbox" id="dpToLib">存到本地库</label><button id="dpPause">⏸ 暂停</button><button id="dpCancel">✕ 取消</button></div>
+    <div class="dp-head"><span id="dpTitle">批量下载</span><label class="dp-lib" id="dpLibWrap" title="下载文件直接存进本地音乐库（自动收录，可离线播放）"><input type="checkbox" id="dpToLib">存到本地库</label><button id="dpPause">⏸ 暂停</button><button id="dpCancel">✕ 取消</button><button id="dpRetry" style="display:none">↻ 重试失败</button><button id="dpClose">收起</button></div>
     <div id="dpList"></div>
   </div>
 

@@ -5,15 +5,14 @@ contextBridge.exposeInMainWorld('desktop', {
   stageClose: () => ipcRenderer.send('stage:close'),
   stageSend: (st) => ipcRenderer.send('stage:state', st),
   onStageState: (cb) => { ipcRenderer.on('stage:push', (_e, st) => cb(st)); },
+  onStageOpen: (cb) => { ipcRenderer.on('stage:open-changed', (_e, v) => cb(!!v)); },
   minimize: () => ipcRenderer.send('win:minimize'),
   maximize: () => ipcRenderer.send('win:maximize'),
   close: () => ipcRenderer.send('win:close'),
   hide: () => ipcRenderer.send('win:hide'),
-  isMaximized: () => ipcRenderer.invoke('win:is-maximized'),
   onMaxState: (cb) => ipcRenderer.on('win:max-state', (_e, v) => cb(v)),
   // 本地音乐库
   pickLibrary: () => ipcRenderer.invoke('lib:open-folder'),
-  rescanFolder: (dir) => ipcRenderer.invoke('lib:scan', dir),
   importLibFiles: (paths, destDir) => ipcRenderer.invoke('lib:import-files', paths, destDir),
   onLibChanged: (cb) => ipcRenderer.on('lib:changed', (_e, d) => cb(d)),
   // 在线整曲（网易云，免 key）
@@ -30,7 +29,7 @@ contextBridge.exposeInMainWorld('desktop', {
   // QQ 音乐（官方 Web API 直连，免 key）
   qqSearch: (word, page) => ipcRenderer.invoke('qq:search', word, page),
   qqLyric: (mid) => ipcRenderer.invoke('qq:lyric', mid),
-  // QQ 扫码登录（VIP 歌曲播放需要登录态）
+  // QQ 扫码登录（歌单同步用；播放走酷我、无需登录）
   qqAuthOpen: () => ipcRenderer.invoke('qq:auth:open'),
   qqAuthStatus: () => ipcRenderer.invoke('qq:auth:status'),
   qqAuthCancel: () => ipcRenderer.send('qq:auth:cancel'),
@@ -46,6 +45,7 @@ contextBridge.exposeInMainWorld('desktop', {
   authOpen: () => ipcRenderer.invoke('auth:open'),
   authStatus: () => ipcRenderer.invoke('auth:status'),
   authLogout: () => ipcRenderer.invoke('auth:logout'),
+  neAuthRefresh: () => ipcRenderer.send('ne:auth:refresh'),   // 网易云扫码「换一张新码」（2027-01-01 补桥）
   authSync: () => ipcRenderer.invoke('auth:sync-playlists'),
   authPlaylistTracks: (cid) => ipcRenderer.invoke('auth:playlist-tracks', cid),
   onAuthChanged: (cb) => ipcRenderer.on('auth:changed', (_e, st) => cb(st)),
@@ -53,7 +53,6 @@ contextBridge.exposeInMainWorld('desktop', {
   authCancelLogin: () => ipcRenderer.send('auth:cancel-login'),
   onQrImage: (cb) => ipcRenderer.on('auth:qr', (_e, data) => cb(data)),
   onQrError: (cb) => ipcRenderer.on('auth:qr-error', (_e, msg) => cb(msg)),
-  onQrRestore: (cb) => ipcRenderer.on('auth:qr-restore', (_e) => cb()),
   onQrState: (cb) => ipcRenderer.on('auth:qr-state', (_e, d) => cb(d && d.state)),
   readLrc: (p) => ipcRenderer.invoke('lib:read-lrc', p),
   // 歌词文件缓存（2026-12-29）：从渲染层 localStorage 迁出，主进程管 userData/lyric-cache.json
@@ -89,13 +88,16 @@ contextBridge.exposeInMainWorld('desktop', {
   onWake: (cb) => ipcRenderer.on('wake:fire', () => cb()),
   exportLoginState: () => ipcRenderer.invoke('login:export-state'),
   saveLoginStateFile: (s) => ipcRenderer.invoke('login:save-state-file', s),
+  importLoginState: () => ipcRenderer.invoke('login:import-state'),
+  // 歌单文件导入 + 下载打开位置（2027-01-01）
+  plImportFile: () => ipcRenderer.invoke('pl:import-file'),
+  openDlFolder: (p) => ipcRenderer.invoke('dl:open-folder', p),
   winShow: () => ipcRenderer.send('win:show'),
   // 本地库标签写回（2026-12-18）
   rawTags: (paths) => ipcRenderer.invoke('lib:raw-tags', paths),
   writeTags: (items) => ipcRenderer.invoke('lib:write-tags', items),
+  // 本地库整目录重扫（E2E __e2eSetLib 依赖，2027-01-01 恢复）
+  rescanFolder: (dir) => ipcRenderer.invoke('lib:scan', dir),
   // 自动更新（#12，2026-11-21）
-  checkUpdate: () => ipcRenderer.invoke('update:check'),
-  updateInstall: () => ipcRenderer.send('update:install'),
   onUpdateState: (cb) => ipcRenderer.on('update:state', (_e, d) => cb(d && d.state, d && d.detail)),
-  isDesktop: true,
 });

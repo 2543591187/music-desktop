@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const getTargets = () => new Promise((res, rej) => { const r = http.get({ host: '127.0.0.1', port: PORT, path: '/json', timeout: 5000 }, (rs) => { let b = ''; rs.on('data', c => b += c); rs.on('end', () => res(JSON.parse(b))); }); r.on('error', rej); r.on('timeout', () => { r.destroy(); rej(new Error('http timeout')); }); });
 let appProc = null;
 (async () => {
-  appProc = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'), ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio', '--disable-features=CalculateNativeWinOcclusion'], { cwd: ROOT, env: process.env, stdio: 'ignore' });
+  appProc = spawn(path.join(ROOT, 'node_modules/electron/dist/electron.exe'), ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${UDD}`, '--mute-audio', '--headless', '--disable-features=CalculateNativeWinOcclusion'], { cwd: ROOT, env: process.env, stdio: 'ignore' });
   let ts = null;
   for (let i = 0; i < 40; i++) { try { ts = await getTargets(); break; } catch { await sleep(500); } }
   if (!ts) { console.log('NO_CDP'); appProc.kill(); process.exit(1); }

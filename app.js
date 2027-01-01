@@ -49,7 +49,6 @@
     timerEnd: null,                                                       // 定时器到期时间戳（2026-11-15）
     stopAfterCurrent: false,                                                    // 播完即停（2026-12-18）：当前曲播完自动停止（易失，不落盘）
     timerActive: false,                                                  // 定时是否激活（2026-11-15）
-    timerNotify: null,                                                   // 定时通知命令（2026-11-15）
     lyricOff: jls('mh_lyroff', {}),     // 每首歌词偏移秒数（2026-11-20）
     lastSyncAt: jls('mh_sync_at', {}),  // 各来源最近歌单同步时间（2026-11-20）
     notifyOn: localStorage.getItem('mh_notify') !== '0',                // 切歌系统通知开关（2026-11-20）
@@ -75,7 +74,7 @@
     $('#tbMin').onclick = () => window.desktop.minimize();
     $('#tbMax').onclick = () => window.desktop.maximize();
     $('#tbClose').onclick = () => window.desktop.close();
-    window.desktop.onMaxState((v) => { $('#tbMax').textContent = v ? '' : ''; });
+    window.desktop.onMaxState((v) => { $('#tbMax').textContent = v ? '❐' : '□'; });
   } else {
     $('#tbHide').style.display = 'none';
     $('#tbMin').style.display = 'none';
@@ -139,10 +138,10 @@
   }
   // 取消定时
   function cancelTimer() {
-    S.timerActive = false; S.timerEnd = null; S.timerNotify = null;
+    S.timerActive = false; S.timerEnd = null;
     persistSession(); render(); toast('已取消定时');
   }
-  // 监听取消按钮（动态渲染时绑定）?
+  // 监听取消按钮（动态渲染时绑定）
   document.addEventListener('click', (e) => {
     if (e.target.id === 'cancelTimer') cancelTimer();
   });
@@ -314,15 +313,16 @@
   if (isDesktop && window.desktop.onDlProgress) window.desktop.onDlProgress((d) => {
     const mb = (d.received / 1048576).toFixed(1);
     const pct = d.total ? ' ' + Math.min(100, Math.round(d.received / d.total * 100)) + '%' : '';
-    if (!dlProgEl || !dlProgEl.isConnected) dlProgEl = toast('?' + d.name + ' ' + mb + 'MB' + pct);
-    else dlProgEl.textContent = '?' + d.name + ' ' + mb + 'MB' + pct;
-    // 批量下载面板同步百分比（2026-10-25，按文件名精确匹配当前项）?
+    if (!dlProgEl || !dlProgEl.isConnected) dlProgEl = toast('⬇ ' + d.name + ' ' + mb + 'MB' + pct);
+    else dlProgEl.textContent = '⬇ ' + d.name + ' ' + mb + 'MB' + pct;
+    // 批量下载面板同步百分比（2026-10-25，按文件名精确匹配当前项）
     const it = typeof dlItems !== 'undefined' ? dlItems.find(x => !x.done && x.file && x.file === d.name) : null;
     if (it && d.total) { it.pct = Math.min(100, Math.round(d.received / d.total * 100)); renderDlPanel(); }
   });
 
   /* ---------- 批量下载（2026-10-25）：选择模式多选 → 依次解析+下载（串行，进度面板 + 可取消） ---------- */
   let dlBusy = false, dlCancel = false, dlPaused = false, dlItems = [];
+  let dlDirCur = '';   // 当前下载目录（重试用，2027-01-01）
   function renderDlPanel() {
     const p = $('#dlPanel');
     if (!p) return;
@@ -332,12 +332,16 @@
     if (lw) lw.style.display = S.libDir ? '' : 'none';   // 无本地库时隐藏「存到本地库」（2026-10-25）
     const done = dlItems.filter(x => x.done).length;
     $('#dpTitle').textContent = '批量下载 ' + done + '/' + dlItems.length + (dlBusy ? (dlPaused ? '（已暂停…' : '（进行中…') : '（已结束）');
-    $('#dpList').innerHTML = dlItems.map(x => {
+    const rb = $('#dpRetry');   // 重试失败计数（2027-01-01）
+    if (rb) { const nf = dlItems.filter(x => x.done && !x.ok).length; rb.style.display = (nf && !dlBusy) ? '' : 'none'; rb.textContent = '↻ 重试失败（' + nf + '）'; }
+    $('#dpList').innerHTML = dlItems.map((x, xi) => {
       const st = x.done ? (x.ok ? '<span class="st ok">✓ 完成</span>' : '<span class="st bad">✗ ' + esc(x.err || '失败') + '</span>')
         : x.phase === 'resolve' ? '<span class="st">解析中…</span>'
         : x.pct >= 0 ? '<span class="st">' + x.pct + '%</span>' : '<span class="st">等待中…</span>';
-      return '<div class="dp-item"><span class="nm">' + esc(x.name) + '</span>' + st + '</div>';
+      const ob = (x.done && x.ok && x.fullPath) ? '<button class="dp-open" data-di="' + xi + '" title="打开所在位置">📂</button>' : '';
+      return '<div class="dp-item"><span class="nm">' + esc(x.name) + '</span>' + st + ob + '</div>';
     }).join('');
+    $('#dpList').querySelectorAll('.dp-open').forEach(b => { b.onclick = () => { const it = dlItems[+b.dataset.di]; if (it && it.fullPath) window.desktop.openDlFolder(it.fullPath); }; });
   }
   // 单首下载：解析地址→下载→写回 item 状态（成功返回 true）；batchDownload 与 resumeDl 共用（2026-12-13）
   async function dlOne(t, it, dir) {
@@ -352,7 +356,7 @@
       const name = (t.trackName + (t.artistName ? ' - ' + t.artistName : '')).trim() + '.' + ((t._resolvedFmt || 'mp3') + '').toLowerCase();
       it.file = name; it.phase = 'dl'; renderDlPanel();
       const res = await window.desktop.netDownload(url, dir, name);
-      if (res && res.ok) { it.done = true; it.ok = true; return true; }
+      if (res && res.ok) { it.done = true; it.ok = true; it.fullPath = res.path || ''; return true; }   // fullPath 供「打开所在位置」（2027-01-01）
       it.done = true; it.ok = false; it.err = (res && res.err) || '未知错误'; console.log('[batchDL] ' + t.trackName + ': ' + ((res && res.err) || 'unknown')); return false;
     } catch (e) { it.done = true; it.ok = false; it.err = e.message; console.log('[batchDL]', e.message); return false; }
   }
@@ -372,11 +376,38 @@
     if (pb) { pb.textContent = dlPaused ? '▶ 继续' : '⏸ 暂停'; pb.onclick = () => { dlPaused = !dlPaused; pb.textContent = dlPaused ? '▶ 继续' : '⏸ 暂停'; toast(dlPaused ? '已暂停：当前这首下完后停' : '已继续下载'); }; }
     const cb = $('#dpCancel');
     if (cb) cb.onclick = () => { dlCancel = true; toast('批量下载已取消（当前这首会下完）'); };
+    const rb = $('#dpRetry');
+    if (rb) rb.onclick = () => retryDlFailed();
+    const xb = $('#dpClose');
+    if (xb) xb.onclick = () => { dlItems = []; renderDlPanel(); };   // 收起面板（2027-01-01）
+  }
+  // 重试失败项（2027-01-01）：重置状态 → 重新解析地址 → 重下
+  async function retryDlFailed() {
+    if (dlBusy) { toast('批量下载正在进行中'); return; }
+    const failed = dlItems.filter(x => x.done && !x.ok);
+    if (!failed.length) return;
+    const dir = dlDirCur || localStorage.getItem('mh_dl_dir');
+    if (!dir) { toast('没有可用的下载目录', 'err'); return; }
+    dlBusy = true; dlCancel = false; dlPaused = false;
+    renderDlPanel(); wireDlButtons();
+    for (const it of failed) {
+      it.done = false; it.ok = false; it.err = ''; it.phase = 'wait'; it.pct = -1; it.fullPath = '';
+      const t = it.t;
+      if (!t) { it.done = true; it.err = '缺少歌曲信息'; renderDlPanel(); continue; }
+      t._resolvedUrl = null;
+      await dlOne(t, it, dir);
+      renderDlPanel(); saveDlQueue(dir, !!(S.libDir && $('#dpToLib') && $('#dpToLib').checked));
+    }
+    dlBusy = false;
+    renderDlPanel();
+    const okN = failed.filter(x => x.ok).length;
+    toast('重试完成：' + okN + '/' + failed.length, okN ? 'ok' : 'err');
   }
   // 续传未完成下载（2026-12-13）：从持久化元数据重建 track→重新解析地址→继续下载（跳过已完成项）
   async function resumeDl(data) {
     if (dlBusy) { toast('批量下载正在进行中'); return; }
     const dir = data.dir, toLib = !!data.toLib;
+    dlDirCur = dir;   // 2027-01-01
     dlBusy = true; dlCancel = false; dlPaused = false;
     dlItems = data.items.map(x => ({ name: x.name, file: x.file || '', phase: 'wait', pct: -1, done: !!x.done, ok: !!x.ok, err: x.err || '', t: x.meta ? { source: x.meta.source, onlineId: x.meta.onlineId, trackName: x.meta.trackName, artistName: x.meta.artistName } : null }));
     renderDlPanel();
@@ -425,6 +456,7 @@
       if (!dir) { toast('已取消选择下载目录'); return; }
       localStorage.setItem('mh_dl_dir', dir);
     }
+    dlDirCur = dir;
     dlBusy = true; dlCancel = false; dlPaused = false;
     dlItems = sel.map(t => ({ t, name: t.trackName, file: '', phase: 'wait', pct: -1, done: false, ok: false, err: '' }));
     renderDlPanel();
@@ -548,7 +580,7 @@
         ${local
           ? '<div class="cover local-ic"></div>'
           : `<img class="cover" src="${esc((t.artworkUrl100 || t.cover || '').replace('100x100','200x200'))}" loading="lazy" alt="" draggable="false" onerror="this.style.visibility='hidden'">`}
-        <div class="t-name" title="${esc(t.trackName)}">${esc(t.trackName)}</div>
+        <div class="t-name" title="${esc(t.trackName)}">${extra.badge ? '<span class="src-badge">' + esc(extra.badge) + '</span>' : ''}${esc(t.trackName)}</div>
         <div class="t-artist">${local ? (t.artistName ? esc(t.artistName) : '本地文件') : (t.artistIds && t.artistIds[0] ? '<span class="artist-link" data-act="artist">' + esc(t.artistName || '') + '</span>' : esc(t.artistName || ''))}</div>
         <div class="t-album">${local ? (t.album ? esc(t.album) : (t.folder ? esc(t.folder) : '本地')) : (t.collectionName ? `<span class="album-link" data-act="album" title="查看专辑">${esc(t.collectionName)}</span>` : '')}${extra.dup ? '<span class="dup-badge" title="疑似重复文件">重复</span>' : ''}</div>
         <div class="t-dur">${local ? '' : fmt(isOnline(t) ? (t.duration / 1000) : (t.trackTimeMillis / 1000))}</div>
@@ -592,6 +624,14 @@
     const now = Date.now();
     if (!S.stats.playCounts) S.stats.playCounts = {};
     S.stats.playCounts[key] = (S.stats.playCounts[key] || 0) + 1;
+    // playCounts 封顶（2027-01-01）：>500 键时按播放次数裁剪到前 400，防 mh_stats 无限膨胀
+    const _pk = Object.keys(S.stats.playCounts);
+    if (_pk.length > 500) {
+      _pk.sort((a, b) => S.stats.playCounts[b] - S.stats.playCounts[a]);
+      const _keep = {};
+      _pk.slice(0, 400).forEach(k => { _keep[k] = S.stats.playCounts[k]; });
+      S.stats.playCounts = _keep;
+    }
     regAdd(t);
     // 记录播放时间（最多 100 条）
     if (!S.stats.history) S.stats.history = [];
@@ -622,7 +662,7 @@
     if (data.stats && typeof data.stats === 'object') { S.stats = data.stats; try { localStorage.setItem('mh_stats', JSON.stringify(S.stats)); } catch {} }
     if (Array.isArray(data.library)) { S.library = data.library; }
     if (data.ratings && typeof data.ratings === 'object') { S.ratings = data.ratings; try { localStorage.setItem('mh_ratings', JSON.stringify(S.ratings)); } catch {} }
-    S.myOpenPl = null; S.smartOpen = null; S.album = null;
+    S.myOpenPl = null; S.album = null;
     render();
     toast('备份已恢复');
   }
@@ -666,6 +706,81 @@
     const data = { name: playlist.name, trackCount: playlist.tracks.length, exportedAt: new Date().toISOString(), tracks: playlist.tracks };
     downloadFile(filename, JSON.stringify(data, null, 2), 'application/json');
     toast('📤 歌单已导出为 JSON');
+  }
+
+  /* ---------- 歌单文件导入（2027-01-01）：JSON（本机导出 round-trip）/ M3U（本地路径 + 按名酷我解析）/ CSV（导出格式） ---------- */
+  async function importPlaylistFile() {
+    let r = null;
+    try { r = await window.desktop.plImportFile(); } catch (e) { toast('导入失败：' + (e && e.message || e), 'err'); return; }
+    if (!r) return;                                   // 用户取消 → 静默
+    if (r.err) { toast('导入失败：' + r.err, 'err'); return; }
+    const tracks = parsePlaylistFile(r.text, r.ext);
+    if (!tracks.length) { toast('文件里没解析出曲目', 'err'); return; }
+    const pl = { id: 'pl_' + Date.now(), name: r.name || '导入歌单', tracks };
+    S.myPlaylists.push(pl); persistMyPl();
+    S.myOpenPl = pl; render();
+    toast('📥 已导入 ' + tracks.length + ' 首');
+  }
+  function csvCells(line) {
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+  function parsePlaylistFile(text, ext) {
+    text = String(text || '').replace(/^\uFEFF/, '');
+    ext = String(ext || '').toLowerCase();
+    if (ext === 'json') {
+      try {
+        const data = JSON.parse(text);
+        const arr = Array.isArray(data) ? data : (data.tracks || []);
+        return arr.filter(t => t && (t.onlineId || t.path)).map(t => ({ ...t, source: t.source || (/^MUSIC_/.test(String(t.onlineId || '')) ? 'ne' : 'qq') }));
+      } catch { return []; }
+    }
+    if (ext === 'csv') {
+      const rows = text.split(/\r?\n/).filter(l => l.trim());
+      const out = [];
+      for (let i = 1; i < rows.length; i++) {
+        const c = csvCells(rows[i]);
+        const onlineId = (c[4] || '').trim();
+        if (!c[0] && !onlineId) continue;
+        out.push({ source: /^MUSIC_/.test(onlineId) ? 'ne' : 'qq', onlineId, trackName: (c[0] || '').trim(), artistName: (c[1] || '').trim(), collectionName: (c[2] || '').trim(), duration: (parseFloat(c[3]) || 0) * 1000 });
+      }
+      return out;
+    }
+    // m3u：#EXTINF:dur,标题 - 艺人 + 下一行（本地路径或 URL）；无路径条目给伪 onlineId __kw__N（resolvePlayUrl 按名解析）
+    const out = [];
+    let pending = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const l = raw.trim();
+      if (!l) continue;
+      if (/^#EXTINF/i.test(l)) {
+        const m = l.match(/^#EXTINF:(-?\d+),(.*)$/i);
+        if (m) {
+          const title = m[2].trim();
+          const ix = title.lastIndexOf(' - ');
+          pending = { dur: Math.max(0, +m[1] || 0), name: ix > 0 ? title.slice(0, ix).trim() : title, artist: ix > 0 ? title.slice(ix + 3).trim() : '' };
+        }
+        continue;
+      }
+      if (l.startsWith('#')) continue;   // 注释行（含本机「在线曲目」标记）
+      if (pending) {
+        const isUrl = /^https?:\/\//i.test(l);
+        out.push({
+          source: 'kw', onlineId: '__kw__' + out.length, trackName: pending.name, artistName: pending.artist,
+          duration: pending.dur * 1000, collectionName: '',
+          ...(isUrl ? {} : { path: l.replace(/\//g, '\\') }),
+        });
+        pending = null;
+      }
+    }
+    return out;
   }
 
   function getStats() {
@@ -770,1135 +885,1157 @@
     $('#libBadge').textContent = S.library.length;
     $('#plBadge').textContent = S.playlist.length;
     $('#qqplBadge').textContent = S.qqPlaylist.length;
-  $('#myplBadge').textContent = S.myPlaylists.length;
+    $('#myplBadge').textContent = S.myPlaylists.length;
     curList = [];
 
     if (S.view === 'discover') {
-      $('#viewTitle').textContent = '发现音乐';
-      if (!S.lastQuery) {
-        // 每日推荐并入发现音乐（2026-12-10）：无搜索词时展示每日推荐
-        renderRecommendInto();
-      } else {
-        $('#viewSub').textContent = `「${S.lastQuery}」· ${S.results.length} 首`;
-        // 返回每日推荐（2026-12-10）：搜索态一键回到发现页默认推荐
-        const backRec = document.createElement('button');
-        backRec.className = 'ah-back';
-        backRec.textContent = '← 返回每日推荐';
-        backRec.style.marginBottom = '10px';
-        backRec.onclick = () => {
-          S.lastQuery = '';
-          S.results = []; S.artists = []; S.hasMore = false; S._searching = false;
-          render();
-        };
-        root.appendChild(backRec);
-        // 说明横幅
-        const banner = document.createElement('div');
-        banner.className = 'fulltrack-banner';
-        banner.innerHTML = isDesktop
-          ? 'ℹ️ 这里支持<b>整首在线播放</b>（网易云公开接口，免 key）。点「全部播放」从第一首连播'
-          : 'ℹ️ 桌面版支持整首在线播放（网页版仅部分功能）';
-        root.appendChild(banner);
-        if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源）?
-          const aRow = document.createElement('div');
-          aRow.className = 'chips';
-          const lab = document.createElement('span');
-          lab.style.cssText = 'font-size:12px;color:var(--muted);align-self:center;margin-right:2px';
-          lab.textContent = '艺人页';
-          aRow.appendChild(lab);
-          S.artists.forEach(a => {
-            const c = document.createElement('span');
-            c.className = 'chip artist-chip';
-            c.innerHTML = (a.avatar ? `<img src="${esc(a.avatar)}" onerror="this.style.display='none'">` : '') + esc(a.name);
-            c.onclick = () => openArtist(a);
-            aRow.appendChild(c);
-          });
-          root.appendChild(aRow);
-        }
-        if (S.results.length) {
-          root.appendChild(listHead());
-          const list = document.createElement('div');
-          list.className = 'list';
-          list.innerHTML = S.results.map((t, i) => rowHTML(t, i)).join('');
-          wireList(list);
-          root.appendChild(list);
-          curList = S.results;
-          if (S.hasMore) {
-            const more = document.createElement('button');
-            more.className = 'more-btn';
-            more.textContent = S._searching ? '正在加载更多…' : '加载更多…';
-            more.onclick = () => doSearch(S.lastQuery, true);
-            root.appendChild(more);
-          }
-        } else if (S._searching) {
-          const skel = document.createElement('div');
-          skel.className = 'list';
-          skel.innerHTML = Array.from({ length: 8 }).map(() =>
-            '<div class="row skel"><span class="idx"></span><div class="skel-rect"></div><div class="skel-line"></div><div class="skel-line s2"></div><div class="skel-line s3"></div></div>').join('');
-          root.appendChild(skel);
-        } else if (S.lastQuery) {
-          showEmpty('🔍', `没有找到与「${esc(S.lastQuery)}」相关的歌曲，换个词试试？`);
-        } else {
-          showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>网易云 / QQ 音乐搜索，酷我解析整首播放（免 key、无需密钥）');
-        }
-      }
+      renderDiscover();
     }
-    else if (S.view === 'artist') {   // 艺人页（2026-10-25）
-      $('#viewTitle').textContent = (S.artist && S.artist.name) || '艺人';
-      const n = S.artistSongs.length;
-      $('#viewSub').textContent = (S.artist && S.artist.songCount ? '共 ' + S.artist.songCount + ' 首 · ' : '')
-        + (n ? (n >= 30 ? '显示最多 30 首' : n + ' 首') : (S._artistLoading ? '加载中…' : ''));
-      const head = document.createElement('div');
-      head.className = 'artist-head';
-      head.innerHTML = (S.artist && S.artist.avatar
-        ? `<img src="${esc(S.artist.avatar)}" onerror="this.style.display='none'">`
-        : '<span class="av"></span>')
-        + `<div class="ah-meta"><b>${esc((S.artist && S.artist.name) || '')}</b></div><button class="ah-back" id="artistBack">← 返回搜索结果</button>`;
-      root.appendChild(head);
-      const backEl = head.querySelector('#artistBack');
-      if (backEl) backEl.onclick = () => { S.artist = null; S.artistSongs = []; goDiscover(); };
-      // 艺人专辑芯片（2026-12-10）：按专辑聚合已加载歌曲，点击进专辑视图
-      if (n) {
-        const albums = new Map();
-        S.artistSongs.forEach(t => {
-          const an = String(t.collectionName || '').trim();
-          if (!an) return;
-          if (!albums.has(an)) albums.set(an, { name: an, artist: (S.artist && S.artist.name) || '', tracks: [] });
-          albums.get(an).tracks.push(t);
+    else if (S.view === 'artist') {
+      renderArtist();
+    }
+    else if (S.view === 'album') {
+      renderAlbum();
+    }
+    else if (S.view === 'favorites') {
+      renderFavorites();
+    }
+    else if (S.view === 'library') {
+      renderLibrary();
+    }
+    else if (S.view === 'queue') {
+      renderQueue();
+    }
+    else if (S.view === 'playlist') {
+      renderPlaylist();
+    }
+    else if (S.view === 'qqplaylist') {
+      renderQQPlaylist();
+    }
+    else if (S.view === 'history') {
+      renderHistory();
+    }
+    else if (S.view === 'myplaylist') {
+      renderMyPlaylist();
+    }
+    else if (S.view === 'stats') {
+      renderStats();
+    }
+    else if (S.view === 'timer') {
+      renderTimer();
+    }
+    else if (S.view === 'export') {
+      renderExport();
+    }
+  }
+  // ================= render 视图分支（2027-01-01 拆分：原单体 render）=================
+  function renderDiscover() {
+    $('#viewTitle').textContent = '发现音乐';
+    if (!S.lastQuery) {
+      // 每日推荐并入发现音乐（2026-12-10）：无搜索词时展示每日推荐
+      renderRecommendInto();
+    } else {
+      $('#viewSub').textContent = `「${S.lastQuery}」· ${S.results.length} 首`;
+      // 返回每日推荐（2026-12-10）：搜索态一键回到发现页默认推荐
+      const backRec = document.createElement('button');
+      backRec.className = 'ah-back';
+      backRec.textContent = '← 返回每日推荐';
+      backRec.style.marginBottom = '10px';
+      backRec.onclick = () => {
+        S.lastQuery = '';
+        S.results = []; S.artists = []; S.hasMore = false; S._searching = false;
+        render();
+      };
+      root.appendChild(backRec);
+      // 说明横幅
+      const banner = document.createElement('div');
+      banner.className = 'fulltrack-banner';
+      banner.innerHTML = isDesktop
+        ? 'ℹ️ 这里支持<b>整首在线播放</b>（网易云公开接口，免 key）。点「全部播放」从第一首连播'
+        : 'ℹ️ 桌面版支持整首在线播放（网页版仅部分功能）';
+      root.appendChild(banner);
+      if (S.artists.length) {   // 艺人区（2026-10-25，仅网易云源）
+        const aRow = document.createElement('div');
+        aRow.className = 'chips';
+        const lab = document.createElement('span');
+        lab.style.cssText = 'font-size:12px;color:var(--muted);align-self:center;margin-right:2px';
+        lab.textContent = '艺人页';
+        aRow.appendChild(lab);
+        S.artists.forEach(a => {
+          const c = document.createElement('span');
+          c.className = 'chip artist-chip';
+          c.innerHTML = (a.avatar ? `<img src="${esc(a.avatar)}" onerror="this.style.display='none'">` : '') + esc(a.name);
+          c.onclick = () => openArtist(a);
+          aRow.appendChild(c);
         });
-        if (albums.size) {
-          const chips = document.createElement('div');
-          chips.className = 'recent-chips';
-          chips.style.display = 'flex';
-          const alist = [...albums.values()];
-          chips.innerHTML = alist.map((a, i) => `<span class="chip album-chip" data-album="${i}" title="查看专辑">💿 ${esc(a.name)} · ${a.tracks.length} 首</span>`).join('');
-          root.appendChild(chips);
-          chips.querySelectorAll('[data-album]').forEach(b => {
-            b.onclick = () => {
-              const a = alist[+b.dataset.album];
-              S.album = { name: a.name, artist: a.artist, tracks: a.tracks };
-              S.albumFrom = 'artist';
-              S.view = 'album';
-              render();
-            };
-          });
-        }
+        root.appendChild(aRow);
+      }
+      if (S.results.length) {
         root.appendChild(listHead());
         const list = document.createElement('div');
         list.className = 'list';
-        list.innerHTML = S.artistSongs.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, S.artistSongs);
+        list.innerHTML = S.results.map((t, i) => rowHTML(t, i, src === 'all' ? { badge: t.source === 'qq' ? 'QQ' : '云' } : {})).join('');   // 全源徽章（2027-01-01）
+        wireList(list);
         root.appendChild(list);
-        curList = S.artistSongs;
-      } else if (!S._artistLoading) {
-        showEmpty('🎤', '没拿到这位艺人的歌曲列表，稍后再试');
+        curList = S.results;
+        if (S.hasMore) {
+          const more = document.createElement('button');
+          more.className = 'more-btn';
+          more.textContent = S._searching ? '正在加载更多…' : '加载更多…';
+          more.onclick = () => doSearch(S.lastQuery, true);
+          root.appendChild(more);
+        }
+      } else if (S._searching) {
+        const skel = document.createElement('div');
+        skel.className = 'list';
+        skel.innerHTML = Array.from({ length: 8 }).map(() =>
+          '<div class="row skel"><span class="idx"></span><div class="skel-rect"></div><div class="skel-line"></div><div class="skel-line s2"></div><div class="skel-line s3"></div></div>').join('');
+        root.appendChild(skel);
+      } else if (S.lastQuery) {
+        showEmpty('🔍', `没有找到与「${esc(S.lastQuery)}」相关的歌曲，换个词试试？`);
+      } else {
+        showEmpty('🔍', '输入关键词开始搜索，整首在线播放<br>网易云 / QQ 音乐搜索，酷我解析整首播放（免 key、无需密钥）');
       }
     }
-    else if (S.view === 'album') {   // 专辑视图（2026-12-10）：按专辑聚合浏览
-      const al = S.album;
-      $('#viewTitle').textContent = '专辑';
-      $('#viewSub').textContent = al ? `${al.name}${al.artist ? ' · ' + al.artist : ''} · ${al.tracks.length} 首` : '';
-      if (!al) { showEmpty('💿', '未找到专辑'); }
-      else {
-        const back = document.createElement('button');
-        back.className = 'ah-back';
-        back.textContent = '← 返回';
-        back.onclick = () => { S.album = null; S.view = (S.albumFrom === 'artist' && S.artist) ? 'artist' : 'discover'; render(); };
-        root.appendChild(back);
-        const head = document.createElement('div');
-        head.className = 'album-head';
-        const cvT = al.tracks.find(t => coverOf(t));
-        const cvUrl = cvT ? coverOf(cvT).replace('100x100', '300x300') : '';
-        head.innerHTML = (cvUrl ? `<img class="album-cover" src="${esc(cvUrl)}" onerror="this.style.visibility='hidden'">` : '<div class="album-cover local-ic"></div>')
-          + `<div class="album-info"><div class="album-name">${esc(al.name)}</div><div class="album-artist">${esc(al.artist || '')}</div><div class="album-count">${al.tracks.length} 首</div></div>`;
-        const playBtn = document.createElement('button');
-        playBtn.className = 'auth-btn';
-        playBtn.textContent = '▶ 全部播放';
-        playBtn.disabled = !al.tracks.length;
-        playBtn.onclick = () => { if (!al.tracks.length) return; S.queue = al.tracks.slice(); S.currentIndex = 0; loadAndPlay(S.queue[0]); render(); };
-        const searchBtn = document.createElement('button');
-        searchBtn.className = 'auth-btn';
-        searchBtn.textContent = '🔍 在平台搜索';
-        searchBtn.onclick = () => doSearch(al.name);
-        head.appendChild(playBtn);
-        head.appendChild(searchBtn);
-        root.appendChild(head);
-        if (al.tracks.length) {
-          root.appendChild(listHead());
-          const list = document.createElement('div');
-          list.className = 'list';
-          list.innerHTML = al.tracks.map((t, i) => rowHTML(t, i)).join('');
-          wireList(list, al.tracks);
-          root.appendChild(list);
-          curList = al.tracks;
-        } else showEmpty('💿', '当前数据里只有这一首<br>点「在平台搜索」加载更多');
-      }
-    }
-    else if (S.view === 'favorites') {
-      $('#viewTitle').textContent = '我的收藏';
-      $('#viewSub').textContent = `${S.favorites.length} 首`;
-      if (S.favorites.length) {
-        // 排序条（2026-12-10）：默认 / 按评分
-        const sbar = document.createElement('div');
-        sbar.className = 'queue-tools';
-        sbar.innerHTML = [['default', '☰ 默认'], ['rating', '⭐ 按评分']].map(([g, label]) =>
-          '<button class="auth-btn' + (S.favSort === g ? ' primary' : '') + '" data-fs="' + g + '">' + label + '</button>').join('');
-        root.appendChild(sbar);
-        sbar.querySelectorAll('[data-fs]').forEach(b => {
+  }
+
+  function renderArtist() {
+    $('#viewTitle').textContent = (S.artist && S.artist.name) || '艺人';
+    const n = S.artistSongs.length;
+    $('#viewSub').textContent = (S.artist && S.artist.songCount ? '共 ' + S.artist.songCount + ' 首 · ' : '')
+      + (n ? (n >= 30 ? '显示最多 30 首' : n + ' 首') : (S._artistLoading ? '加载中…' : ''));
+    const head = document.createElement('div');
+    head.className = 'artist-head';
+    head.innerHTML = (S.artist && S.artist.avatar
+      ? `<img src="${esc(S.artist.avatar)}" onerror="this.style.display='none'">`
+      : '<span class="av"></span>')
+      + `<div class="ah-meta"><b>${esc((S.artist && S.artist.name) || '')}</b></div><button class="ah-back" id="artistBack">← 返回搜索结果</button>`;
+    root.appendChild(head);
+    const backEl = head.querySelector('#artistBack');
+    if (backEl) backEl.onclick = () => { S.artist = null; S.artistSongs = []; goDiscover(); };
+    // 艺人专辑芯片（2026-12-10）：按专辑聚合已加载歌曲，点击进专辑视图
+    if (n) {
+      const albums = new Map();
+      S.artistSongs.forEach(t => {
+        const an = String(t.collectionName || '').trim();
+        if (!an) return;
+        if (!albums.has(an)) albums.set(an, { name: an, artist: (S.artist && S.artist.name) || '', tracks: [] });
+        albums.get(an).tracks.push(t);
+      });
+      if (albums.size) {
+        const chips = document.createElement('div');
+        chips.className = 'recent-chips';
+        chips.style.display = 'flex';
+        const alist = [...albums.values()];
+        chips.innerHTML = alist.map((a, i) => `<span class="chip album-chip" data-album="${i}" title="查看专辑">💿 ${esc(a.name)} · ${a.tracks.length} 首</span>`).join('');
+        root.appendChild(chips);
+        chips.querySelectorAll('[data-album]').forEach(b => {
           b.onclick = () => {
-            S.favSort = b.dataset.fs;
-            try { localStorage.setItem('mh_favsort', S.favSort); } catch {}
+            const a = alist[+b.dataset.album];
+            S.album = { name: a.name, artist: a.artist, tracks: a.tracks };
+            S.albumFrom = 'artist';
+            S.view = 'album';
             render();
           };
         });
-        const favArr = S.favSort === 'rating'
-          ? S.favorites.slice().sort((a, b) => (S.ratings[tid(b)] || 0) - (S.ratings[tid(a)] || 0))
-          : S.favorites;
+      }
+      root.appendChild(listHead());
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = S.artistSongs.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, S.artistSongs);
+      root.appendChild(list);
+      curList = S.artistSongs;
+    } else if (!S._artistLoading) {
+      showEmpty('🎤', '没拿到这位艺人的歌曲列表，稍后再试');
+    }
+  }
+
+  function renderAlbum() {
+    const al = S.album;
+    $('#viewTitle').textContent = '专辑';
+    $('#viewSub').textContent = al ? `${al.name}${al.artist ? ' · ' + al.artist : ''} · ${al.tracks.length} 首` : '';
+    if (!al) { showEmpty('💿', '未找到专辑'); }
+    else {
+      const back = document.createElement('button');
+      back.className = 'ah-back';
+      back.textContent = '← 返回';
+      back.onclick = () => { S.album = null; S.view = (S.albumFrom === 'artist' && S.artist) ? 'artist' : 'discover'; render(); };
+      root.appendChild(back);
+      const head = document.createElement('div');
+      head.className = 'album-head';
+      const cvT = al.tracks.find(t => coverOf(t));
+      const cvUrl = cvT ? coverOf(cvT).replace('100x100', '300x300') : '';
+      head.innerHTML = (cvUrl ? `<img class="album-cover" src="${esc(cvUrl)}" onerror="this.style.visibility='hidden'">` : '<div class="album-cover local-ic"></div>')
+        + `<div class="album-info"><div class="album-name">${esc(al.name)}</div><div class="album-artist">${esc(al.artist || '')}</div><div class="album-count">${al.tracks.length} 首</div></div>`;
+      const playBtn = document.createElement('button');
+      playBtn.className = 'auth-btn';
+      playBtn.textContent = '▶ 全部播放';
+      playBtn.disabled = !al.tracks.length;
+      playBtn.onclick = () => { if (!al.tracks.length) return; S.queue = al.tracks.slice(); S.currentIndex = 0; loadAndPlay(S.queue[0]); render(); };
+      const searchBtn = document.createElement('button');
+      searchBtn.className = 'auth-btn';
+      searchBtn.textContent = '🔍 在平台搜索';
+      searchBtn.onclick = () => doSearch(al.name);
+      head.appendChild(playBtn);
+      head.appendChild(searchBtn);
+      root.appendChild(head);
+      if (al.tracks.length) {
+        root.appendChild(listHead());
         const list = document.createElement('div');
         list.className = 'list';
-        list.innerHTML = favArr.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, favArr);
+        list.innerHTML = al.tracks.map((t, i) => rowHTML(t, i)).join('');
+        wireList(list, al.tracks);
         root.appendChild(list);
-        curList = favArr;
-      } else showEmpty('💗', '还没有收藏<br>点击歌曲右侧的 💗 图标即可收藏');
+        curList = al.tracks;
+      } else showEmpty('💿', '当前数据里只有这一首<br>点「在平台搜索」加载更多');
     }
-    else if (S.view === 'library') {
-      $('#viewTitle').textContent = '本地音乐';
-      if (S.library.length) {
-        // —— 本地库筛选框（2026-10-25）——
-        const fw = document.createElement('div');
-        fw.className = 'lib-filter-wrap';
-        fw.innerHTML = '<input id="libFilter" placeholder="按歌名 / 文件夹筛选" spellcheck="false" value="' + esc(S.libFilter) + '">';
-        const finp = fw.querySelector('#libFilter');
-        finp.oninput = () => {
-          S.libFilter = finp.value;
-          const pos = finp.selectionStart;
+  }
+
+  function renderFavorites() {
+    $('#viewTitle').textContent = '我的收藏';
+    $('#viewSub').textContent = `${S.favorites.length} 首`;
+    if (S.favorites.length) {
+      // 排序条（2026-12-10）：默认 / 按评分
+      const sbar = document.createElement('div');
+      sbar.className = 'queue-tools';
+      sbar.innerHTML = [['default', '☰ 默认'], ['rating', '⭐ 按评分']].map(([g, label]) =>
+        '<button class="auth-btn' + (S.favSort === g ? ' primary' : '') + '" data-fs="' + g + '">' + label + '</button>').join('');
+      root.appendChild(sbar);
+      sbar.querySelectorAll('[data-fs]').forEach(b => {
+        b.onclick = () => {
+          S.favSort = b.dataset.fs;
+          try { localStorage.setItem('mh_favsort', S.favSort); } catch {}
+          render();
+        };
+      });
+      const favArr = S.favSort === 'rating'
+        ? S.favorites.slice().sort((a, b) => (S.ratings[tid(b)] || 0) - (S.ratings[tid(a)] || 0))
+        : S.favorites;
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = favArr.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, favArr);
+      root.appendChild(list);
+      curList = favArr;
+    } else showEmpty('💗', '还没有收藏<br>点击歌曲右侧的 💗 图标即可收藏');
+  }
+
+  function renderLibrary() {
+    $('#viewTitle').textContent = '本地音乐';
+    if (S.library.length) {
+      // —— 本地库筛选框（2026-10-25）——
+      const fw = document.createElement('div');
+      fw.className = 'lib-filter-wrap';
+      fw.innerHTML = '<input id="libFilter" placeholder="按歌名 / 文件夹筛选" spellcheck="false" value="' + esc(S.libFilter) + '">';
+      const finp = fw.querySelector('#libFilter');
+      let _lfT = null;
+      finp.oninput = () => {
+        S.libFilter = finp.value;
+        const pos = finp.selectionStart;
+        // 150ms 防抖：大库下每键全量 render 太贵（2027-01-01）
+        if (_lfT) clearTimeout(_lfT);
+        _lfT = setTimeout(() => {
+          _lfT = null;
           render();
           const n = $('#libFilter');
           if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }
-        };
-        root.appendChild(fw);
-        const fterm = S.libFilter.trim().toLowerCase();
-        const shown0 = fterm ? S.library.filter(t => ((t.trackName || '') + ' ' + (t.folder || '')).toLowerCase().includes(fterm)) : S.library;
-        // —— 重复检测（2026-12-10）：按歌名归一化（去尾部序号/扩展名/大小写）分组，≥2 首标「重复」 ——
-        const dupMap = new Map();
-        S.library.forEach(t => {
-          const key = String(t.trackName || '').trim().toLowerCase().replace(/\s*\(\d+\)\s*$/, '').replace(/\.(mp3|flac|m4a|wav|ape|ogg|wma|opus|aac|wma)$/i, '');
-          if (!dupMap.has(key)) dupMap.set(key, []);
-          dupMap.get(key).push(t);
-        });
-        const dupSet = new Set();
-        let dupCount = 0;
-        dupMap.forEach(arr => { if (arr.length >= 2) { dupCount += arr.length; arr.forEach(t => dupSet.add(t)); } });
-        const shown = S.hideDup ? shown0.filter(t => !dupSet.has(t)) : shown0;
-        // tid→全局索引：避免每行 S.library.indexOf 的 O(n²) 扫描；首现优先，语义同 indexOf
-        const libIdx = new Map();
-        S.library.forEach((t, gi) => { const id = tid(t); if (!libIdx.has(id)) libIdx.set(id, gi); });
-        $('#viewSub').textContent = S.libDir ? `${shown.length}${fterm ? '/' : ''}${S.library.length}${fterm ? '（筛选中）' : ''} · ${S.libDir}` : '选择文件夹后整首播放';
-        // —— 分组栏（2026-12-07）：不分组 / 按文件夹 / 按艺人（文件名「艺人 - 歌名」启发式）——
-        const gbar = document.createElement('div');
-        gbar.className = 'queue-tools';
-        gbar.innerHTML = [['none', '☰ 不分组'], ['folder', '📁 按文件夹'], ['artist', '🎤 按艺人（文件名猜测）']].map(([g, label]) =>
-          '<button class="auth-btn' + (S.libGroup === g ? ' primary' : '') + '" data-g="' + g + '">' + label + '</button>').join('');
-        root.appendChild(gbar);
-        gbar.querySelectorAll('[data-g]').forEach(b => {
-          b.onclick = () => {
-            S.libGroup = b.dataset.g;
-            try { localStorage.setItem('mh_libgroup', S.libGroup); } catch {}
-            render();
-          };
-        });
-        // 隐藏重复开关（2026-12-10）
-        if (dupSet.size) {
-          const dupBtn = document.createElement('button');
-          dupBtn.className = 'auth-btn' + (S.hideDup ? ' primary' : '');
-          dupBtn.style.marginLeft = '8px';
-          dupBtn.textContent = S.hideDup ? `🧹 显示全部（已隐藏 ${dupCount} 首重复）` : `🧹 隐藏重复（${dupCount} 首）`;
-          dupBtn.onclick = () => { S.hideDup = !S.hideDup; try { localStorage.setItem('mh_hidedup', S.hideDup ? '1' : '0'); } catch {} render(); };
-          gbar.appendChild(dupBtn);
-        }
-        // 标签写回入口（2026-12-18）：本地 MP3 空标签补全（title←文件名 / album←文件夹名）
-        const tagBtn = document.createElement('button');
-        tagBtn.className = 'auth-btn';
-        tagBtn.style.marginLeft = '8px';
-        tagBtn.textContent = '🏷 标签写回';
-        tagBtn.onclick = () => openTagWriteback();
-        gbar.appendChild(tagBtn);
-        if (shown.length) {
-          const list = document.createElement('div');
-          list.className = 'list';
-          if (S.libGroup === 'none') {
-            root.appendChild(listHead());
-            list.innerHTML = shown.map((t, i) => rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) })).join('');
-          } else {
-            // 分组：按所选维度聚合 → 组内数量降序 → 组头（名称+数量+▶播放该组）+ 行（2026-12-07）。
-            // 本地曲无标签元数据，艺人维度只能从文件名「艺人 - 歌名」启发式猜测，匹配不到的归「未知艺人」
-            const groups = new Map();
-            shown.forEach(t => {
-              let key = '未知';
-              if (S.libGroup === 'folder') key = t.folder || '未知文件夹';
-              else {
-                const m = String(t.trackName || '').match(/^(.+?)\s*-\s*.+$/);
-                key = m ? m[1].trim() : '未知艺人';
-              }
-              if (!groups.has(key)) groups.set(key, []);
-              groups.get(key).push(t);
-            });
-            [...groups.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([name, tracks]) => {
-              const head = document.createElement('div');
-              head.className = 'lib-group-head';
-              head.innerHTML = '<span class="lg-name" title="' + esc(name) + '">' + esc(name) + '</span>'
-                + '<span class="lg-count">' + tracks.length + ' 首</span>'
-                + '<button class="auth-btn lg-play">▶ 播放该组</button>';
-              head.querySelector('.lg-play').onclick = () => {
-                const seen = new Set();
-                S.queue = tracks.filter(t => { const id = tid(t); if (seen.has(id)) return false; seen.add(id); return true; });
-                S.currentIndex = 0;
-                loadAndPlay(S.queue[0]);
-                render();
-              };
-              list.appendChild(head);
-              tracks.forEach(t => {
-                const tmp = document.createElement('div');
-                tmp.innerHTML = rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) });
-                list.appendChild(tmp.firstChild);
-              });
-            });
-          }
-          wireList(list, S.library);
-          root.appendChild(list);
-          curList = S.library;
-        } else {
-          showEmpty('📁', '本地库中没有匹配「' + esc(S.libFilter) + '」的歌曲');
-        }
-      } else {
-        $('#viewSub').textContent = '选择文件夹后整首播放';
-        const btn = document.createElement('button');
-        btn.className = 'btn lib-btn';
-        btn.textContent = isDesktop ? '📁 选择音乐文件夹（支持整首播放）' : '桌面版支持本地音乐，请用 npm start 运行';
-        btn.style.cssText = 'margin:10px 0 22px;';
-        if (isDesktop) btn.onclick = pickLibFolder;
-        root.appendChild(btn);
-        showEmpty('📁', '选择你电脑上的音乐文件夹<br>支持 mp3 / flac / m4a / wav / ogg / opus，可整首播放并拖动进队列');
-      }
-    }
-    else if (S.view === 'queue') {
-      $('#viewTitle').textContent = '播放队列';
-      $('#viewSub').textContent = `${S.queue.length} 首`;
-      const cur = S.queue[S.currentIndex];
-      if (cur) {
-        const banner = document.createElement('div');
-        banner.className = 'now-playing-banner ' + (audio.paused ? 'paused' : '');
-        const coverHtml = coverOf(cur)
-          ? `<img src="${esc(cur.artworkUrl100 ? art(cur) : coverOf(cur).replace('100x100', '600x600'))}" onerror="this.style.visibility='hidden'" alt="">`
-          : '<div class="cover local-ic" style="width:74px;height:74px;font-size:28px"></div>';
-        banner.innerHTML = `
-          ${coverHtml}
-          <div>
-            <div class="npi-title">${esc(cur.trackName)}</div>
-            <div class="npi-artist">${esc(cur.artistName || '')}${cur.collectionName ? ' · ' + esc(cur.collectionName) : (cur.path ? ' · 本地文件' : '')}</div>
-          </div>
-          <div class="npi-tag"><span class="bars"><i></i><i></i><i></i><i></i></span> 正在播放</div>`;
-        root.appendChild(banner);
-      }
-      if (S.queue.length) {
-        // —— 批量下载选择工具行（2026-10-25）——
-        const tools = document.createElement('div');
-        tools.className = 'queue-tools';
-        const onlineSel = S.queue.filter(t => S.dlSel.has(t) && isOnline(t)).length;
-        tools.innerHTML =
-          '<button class="auth-btn" id="qDlMode">' + (S.dlSelect ? '✓ 退出选择' : '✓ 选择下载') + '</button>'
-          + '<button class="auth-btn" id="qDlAll" style="' + (S.dlSelect ? '' : 'display:none;') + '">全部清空</button>'
-          + '<button class="auth-btn primary" id="qDlSel" style="' + (S.dlSelect ? '' : 'display:none;') + '"' + (onlineSel ? '' : ' disabled') + '>下载选中 ' + onlineSel + '</button>'
-          + '<span class="auth-hint" style="margin:0">提示：拖拽歌曲行可调整播放顺序</span>'
-        tools.querySelector('#qDlMode').onclick = () => {
-          S.dlSelect = !S.dlSelect;
-          if (!S.dlSelect) S.dlSel.clear();
+        }, 150);
+      };
+      root.appendChild(fw);
+      const fterm = S.libFilter.trim().toLowerCase();
+      const shown0 = fterm ? S.library.filter(t => ((t.trackName || '') + ' ' + (t.folder || '')).toLowerCase().includes(fterm)) : S.library;
+      // —— 重复检测（2026-12-10）：按歌名归一化（去尾部序号/扩展名/大小写）分组，≥2 首标「重复」 ——
+      const dupMap = new Map();
+      S.library.forEach(t => {
+        const key = String(t.trackName || '').trim().toLowerCase().replace(/\s*\(\d+\)\s*$/, '').replace(/\.(mp3|flac|m4a|wav|ape|ogg|wma|opus|aac|wma)$/i, '');
+        if (!dupMap.has(key)) dupMap.set(key, []);
+        dupMap.get(key).push(t);
+      });
+      const dupSet = new Set();
+      let dupCount = 0;
+      dupMap.forEach(arr => { if (arr.length >= 2) { dupCount += arr.length; arr.forEach(t => dupSet.add(t)); } });
+      const shown = S.hideDup ? shown0.filter(t => !dupSet.has(t)) : shown0;
+      // tid→全局索引：避免每行 S.library.indexOf 的 O(n²) 扫描；首现优先，语义同 indexOf
+      const libIdx = new Map();
+      S.library.forEach((t, gi) => { const id = tid(t); if (!libIdx.has(id)) libIdx.set(id, gi); });
+      $('#viewSub').textContent = S.libDir ? `${shown.length}${fterm ? '/' : ''}${S.library.length}${fterm ? '（筛选中）' : ''} · ${S.libDir}` : '选择文件夹后整首播放';
+      // —— 分组栏（2026-12-07）：不分组 / 按文件夹 / 按艺人（文件名「艺人 - 歌名」启发式）——
+      const gbar = document.createElement('div');
+      gbar.className = 'queue-tools';
+      gbar.innerHTML = [['none', '☰ 不分组'], ['folder', '📁 按文件夹'], ['artist', '🎤 按艺人（文件名猜测）']].map(([g, label]) =>
+        '<button class="auth-btn' + (S.libGroup === g ? ' primary' : '') + '" data-g="' + g + '">' + label + '</button>').join('');
+      root.appendChild(gbar);
+      gbar.querySelectorAll('[data-g]').forEach(b => {
+        b.onclick = () => {
+          S.libGroup = b.dataset.g;
+          try { localStorage.setItem('mh_libgroup', S.libGroup); } catch {}
           render();
         };
-        tools.querySelector('#qDlAll').onclick = () => {
-          const online = S.queue.filter(isOnline);
-          const allSel = online.length > 0 && online.every(t => S.dlSel.has(t));
-          if (allSel) S.dlSel.clear(); else online.forEach(t => S.dlSel.add(t));
-          render();
-        };
-        tools.querySelector('#qDlSel').onclick = () => batchDownload();
-        root.appendChild(tools);
+      });
+      // 隐藏重复开关（2026-12-10）
+      if (dupSet.size) {
+        const dupBtn = document.createElement('button');
+        dupBtn.className = 'auth-btn' + (S.hideDup ? ' primary' : '');
+        dupBtn.style.marginLeft = '8px';
+        dupBtn.textContent = S.hideDup ? `🧹 显示全部（已隐藏 ${dupCount} 首重复）` : `🧹 隐藏重复（${dupCount} 首）`;
+        dupBtn.onclick = () => { S.hideDup = !S.hideDup; try { localStorage.setItem('mh_hidedup', S.hideDup ? '1' : '0'); } catch {} render(); };
+        gbar.appendChild(dupBtn);
+      }
+      // 标签写回入口（2026-12-18）：本地 MP3 空标签补全（title←文件名 / album←文件夹名）
+      const tagBtn = document.createElement('button');
+      tagBtn.className = 'auth-btn';
+      tagBtn.style.marginLeft = '8px';
+      tagBtn.textContent = '🏷 标签写回';
+      tagBtn.onclick = () => openTagWriteback();
+      gbar.appendChild(tagBtn);
+      if (shown.length) {
         const list = document.createElement('div');
         list.className = 'list';
-        list.innerHTML = S.queue.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, S.queue, true);
+        if (S.libGroup === 'none') {
+          root.appendChild(listHead());
+          list.innerHTML = shown.map((t, i) => rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) })).join('');
+        } else {
+          // 分组：按所选维度聚合 → 组内数量降序 → 组头（名称+数量+▶播放该组）+ 行（2026-12-07）。
+          // 本地曲无标签元数据，艺人维度只能从文件名「艺人 - 歌名」启发式猜测，匹配不到的归「未知艺人」
+          const groups = new Map();
+          shown.forEach(t => {
+            let key = '未知';
+            if (S.libGroup === 'folder') key = t.folder || '未知文件夹';
+            else {
+              const m = String(t.trackName || '').match(/^(.+?)\s*-\s*.+$/);
+              key = m ? m[1].trim() : '未知艺人';
+            }
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(t);
+          });
+          [...groups.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([name, tracks]) => {
+            const head = document.createElement('div');
+            head.className = 'lib-group-head';
+            head.innerHTML = '<span class="lg-name" title="' + esc(name) + '">' + esc(name) + '</span>'
+              + '<span class="lg-count">' + tracks.length + ' 首</span>'
+              + '<button class="auth-btn lg-play">▶ 播放该组</button>';
+            head.querySelector('.lg-play').onclick = () => {
+              const seen = new Set();
+              S.queue = tracks.filter(t => { const id = tid(t); if (seen.has(id)) return false; seen.add(id); return true; });
+              S.currentIndex = 0;
+              loadAndPlay(S.queue[0]);
+              render();
+            };
+            list.appendChild(head);
+            tracks.forEach(t => {
+              const tmp = document.createElement('div');
+              tmp.innerHTML = rowHTML(t, libIdx.get(tid(t)), { dup: dupSet.has(t) });
+              list.appendChild(tmp.firstChild);
+            });
+          });
+        }
+        wireList(list, S.library);
         root.appendChild(list);
-        curList = S.queue;
-      } else if (!cur) showEmpty('🎧', '队列为空<br>在「发现音乐」中点击歌曲即可播放并加入队列');
-    }
-    else if (S.view === 'playlist') {
-      $('#viewTitle').textContent = '网易云歌单';
-      $('#viewSub').textContent = (S.playlist.length ? `${S.playlist.length} 首` : '登录同步或粘贴导入') + syncTag(S.lastSyncAt.ne);   // #1
-      // —— 登录同步区 ——
-      const authBox = document.createElement('div');
-      authBox.className = 'auth-box';
-      const st = S.auth || { loggedIn: false, name: '' };
-      if (st.loggedIn) {
-        authBox.innerHTML = `
-          <div class="auth-row">
-            <span class="auth-badge on">● 已登录「${esc(st.name || '')}」</span>
-            <button class="auth-btn" id="authSyncBtn">🔄 同步我的歌单</button>
-            <button class="auth-btn ghost" id="authLogoutBtn">退出登录</button>
-          </div>`;
+        curList = S.library;
       } else {
-        authBox.innerHTML = `
-          <div class="auth-row">
-            <span class="auth-badge">○ 未登录</span>
-            <button class="auth-btn primary" id="authLoginBtn">🔑 登录网易云（扫码同步歌单）</button>
-          </div>
-          <div class="auth-hint">登录后自动把你创建的歌单拉到下方，点歌单即可整曲导入播放。登录仅对本次会话有效，不保存凭证</div>`;
+        showEmpty('📁', '本地库中没有匹配「' + esc(S.libFilter) + '」的歌曲');
       }
-      root.appendChild(authBox);
-      const $auth = authBox;
-      const loginBtn = $auth.querySelector('#authLoginBtn');
-      const syncBtn = $auth.querySelector('#authSyncBtn');
-      const logoutBtn = $auth.querySelector('#authLogoutBtn');
-      if (loginBtn) loginBtn.onclick = async () => {
-        loginBtn.textContent = '…等待扫码'; loginBtn.disabled = true;
+    } else {
+      $('#viewSub').textContent = '选择文件夹后整首播放';
+      const btn = document.createElement('button');
+      btn.className = 'btn lib-btn';
+      btn.textContent = isDesktop ? '📁 选择音乐文件夹（支持整首播放）' : '桌面版支持本地音乐，请用 npm start 运行';
+      btn.style.cssText = 'margin:10px 0 22px;';
+      if (isDesktop) btn.onclick = pickLibFolder;
+      root.appendChild(btn);
+      showEmpty('📁', '选择你电脑上的音乐文件夹<br>支持 mp3 / flac / m4a / wav / ogg / opus，可整首播放并拖动进队列');
+    }
+  }
+
+  function renderQueue() {
+    $('#viewTitle').textContent = '播放队列';
+    $('#viewSub').textContent = `${S.queue.length} 首`;
+    const cur = S.queue[S.currentIndex];
+    if (cur) {
+      const banner = document.createElement('div');
+      banner.className = 'now-playing-banner ' + (audio.paused ? 'paused' : '');
+      const coverHtml = coverOf(cur)
+        ? `<img src="${esc(cur.artworkUrl100 ? art(cur) : coverOf(cur).replace('100x100', '600x600'))}" onerror="this.style.visibility='hidden'" alt="">`
+        : '<div class="cover local-ic" style="width:74px;height:74px;font-size:28px"></div>';
+      banner.innerHTML = `
+        ${coverHtml}
+        <div>
+          <div class="npi-title">${esc(cur.trackName)}</div>
+          <div class="npi-artist">${esc(cur.artistName || '')}${cur.collectionName ? ' · ' + esc(cur.collectionName) : (cur.path ? ' · 本地文件' : '')}</div>
+        </div>
+        <div class="npi-tag"><span class="bars"><i></i><i></i><i></i><i></i></span> 正在播放</div>`;
+      root.appendChild(banner);
+    }
+    if (S.queue.length) {
+      // —— 批量下载选择工具行（2026-10-25）——
+      const tools = document.createElement('div');
+      tools.className = 'queue-tools';
+      const onlineSel = S.queue.filter(t => S.dlSel.has(t) && isOnline(t)).length;
+      tools.innerHTML =
+        '<button class="auth-btn" id="qDlMode">' + (S.dlSelect ? '✓ 退出选择' : '✓ 选择下载') + '</button>'
+        + '<button class="auth-btn" id="qDlAll" style="' + (S.dlSelect ? '' : 'display:none;') + '">全部清空</button>'
+        + '<button class="auth-btn primary" id="qDlSel" style="' + (S.dlSelect ? '' : 'display:none;') + '"' + (onlineSel ? '' : ' disabled') + '>下载选中 ' + onlineSel + '</button>'
+        + '<span class="auth-hint" style="margin:0">提示：拖拽歌曲行可调整播放顺序</span>'
+      tools.querySelector('#qDlMode').onclick = () => {
+        S.dlSelect = !S.dlSelect;
+        if (!S.dlSelect) S.dlSel.clear();
+        render();
+      };
+      tools.querySelector('#qDlAll').onclick = () => {
+        const online = S.queue.filter(isOnline);
+        const allSel = online.length > 0 && online.every(t => S.dlSel.has(t));
+        if (allSel) S.dlSel.clear(); else online.forEach(t => S.dlSel.add(t));
+        render();
+      };
+      tools.querySelector('#qDlSel').onclick = () => batchDownload();
+      root.appendChild(tools);
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = S.queue.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, S.queue, true);
+      root.appendChild(list);
+      curList = S.queue;
+    } else if (!cur) showEmpty('🎧', '队列为空<br>在「发现音乐」中点击歌曲即可播放并加入队列');
+  }
+
+  function renderPlaylist() {
+    $('#viewTitle').textContent = '网易云歌单';
+    $('#viewSub').textContent = (S.playlist.length ? `${S.playlist.length} 首` : '登录同步或粘贴导入') + syncTag(S.lastSyncAt.ne);   // #1
+    // —— 登录同步区 ——
+    const st = S.auth || { loggedIn: false, name: '' };
+    root.appendChild(plAuthBox({
+      loggedIn: st.loggedIn,
+      badge: '已登录「' + (st.name || '') + '」',
+      loginId: 'authLoginBtn', syncId: 'authSyncBtn', logoutId: 'authLogoutBtn',
+      loginLabel: '登录网易云（扫码同步歌单）',
+      hint: '登录后自动把你创建的歌单拉到下方，点歌单即可整曲导入播放。登录仅对本次会话有效，不保存凭证',
+      onLogin: async (btn) => {
+        btn.textContent = '…等待扫码'; btn.disabled = true;
         qrSource = 'ne';
         const t = $('#qrTitle'); if (t) t.textContent = '📱 打开网易云音乐 App 扫码';
         const tip = $('#qrTip'); if (tip) tip.textContent = '扫码后自动登录并同步歌单';
         await window.desktop.authOpen();
-      };
-      if (syncBtn) syncBtn.onclick = async () => doSyncPlaylists();
-      if (logoutBtn) logoutBtn.onclick = async () => { await window.desktop.authLogout(); render(); };
-      // ——?同步到的歌单卡片 —?
-      if (S.syncedPlaylists && S.syncedPlaylists.length) {
-        const cards = document.createElement('div');
-        cards.className = 'pl-cards';
-        S.syncedPlaylists.forEach(pl => {
-          const c = document.createElement('div');
-          c.className = 'pl-card';
-          c.innerHTML = `
-            <div class="pl-cover">${pl.cover ? `<img src="${esc(pl.cover)}" onerror="this.style.visibility='hidden'">` : '<span></span>'}</div>
-            <div class="pl-name">${esc(pl.name || '歌单')}</div>
-            <div class="pl-count">${pl.count || 0} 首 · <span class="pl-load">加载曲目…</span></div>`;
-          c.onclick = () => loadPlaylistTracks(pl, c);
-          cards.appendChild(c);
-        });
-        root.appendChild(cards);
-      } else if (st.loggedIn && !(S.syncedPlaylists && S.syncedPlaylists.length)) {
-        const hint = document.createElement('div');
-        hint.className = 'auth-hint';
-        hint.textContent = '点「同步我的歌单」，把你在网易云创建的歌单拉到这里';
-        root.appendChild(hint);
-      }
-      // ——?已导入的歌曲 ——?
-      const impBtn = document.createElement('button');
-      impBtn.className = 'more-btn pl-import-btn';
-      impBtn.textContent = '📋 从网易云粘贴导入';
-      impBtn.onclick = () => $('#importModal').classList.add('show');
-      root.appendChild(impBtn);
-      // 导出按钮（已导入歌单）?
-      if (S.playlist.length) {
-        const exportRow = document.createElement('div');
-        exportRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;';
-        const expBtn = document.createElement('button');
-        expBtn.className = 'more-btn';
-        expBtn.textContent = '📤 导出为 JSON';
-        expBtn.onclick = () => exportPlaylistAsJSON({ name: '网易云导入歌单', tracks: S.playlist }, 'netease-playlist-' + Date.now() + '.json');
-        const csvBtn = document.createElement('button');
-        csvBtn.className = 'more-btn';
-        csvBtn.textContent = '📤 导出为 CSV';
-        csvBtn.onclick = () => exportPlaylistAsCSV({ name: '网易云导入歌单', tracks: S.playlist }, 'netease-playlist-' + Date.now() + '.csv');
-        const m3uBtn = document.createElement('button');
-        m3uBtn.className = 'more-btn';
-        m3uBtn.textContent = '📤 导出为 M3U';
-        m3uBtn.onclick = () => exportPlaylistAsM3U({ name: '网易云导入歌单', tracks: S.playlist }, 'netease-playlist-' + Date.now() + '.m3u');
-        exportRow.appendChild(expBtn);
-        exportRow.appendChild(csvBtn);
-        exportRow.appendChild(m3uBtn);
-        root.appendChild(exportRow);
-      }
-      if (S.playlist.length) {
-        root.appendChild(listHead());
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = S.playlist.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, S.playlist);
-        root.appendChild(list);
-        curList = S.playlist;
-      } else {
-        showEmpty('🎵', '登录后同步歌单，或把歌曲列表粘贴进来，即可整首在线播放');
-      }
+      },
+      onSync: () => doSyncPlaylists(),
+      onLogout: async () => { await window.desktop.authLogout(); render(); },
+    }));
+    // —— 同步到的歌单卡片 ——
+    if (S.syncedPlaylists && S.syncedPlaylists.length) {
+      const cards = document.createElement('div');
+      cards.className = 'pl-cards';
+      S.syncedPlaylists.forEach(pl => {
+        const c = document.createElement('div');
+        c.className = 'pl-card';
+        c.innerHTML = `
+          <div class="pl-cover">${pl.cover ? `<img src="${esc(pl.cover)}" onerror="this.style.visibility='hidden'">` : '<span></span>'}</div>
+          <div class="pl-name">${esc(pl.name || '歌单')}</div>
+          <div class="pl-count">${pl.count || 0} 首 · <span class="pl-load">加载曲目…</span></div>`;
+        c.onclick = () => loadPlaylistTracks(pl, c);
+        cards.appendChild(c);
+      });
+      root.appendChild(cards);
+    } else if (st.loggedIn && !(S.syncedPlaylists && S.syncedPlaylists.length)) {
+      const hint = document.createElement('div');
+      hint.className = 'auth-hint';
+      hint.textContent = '点「同步我的歌单」，把你在网易云创建的歌单拉到这里';
+      root.appendChild(hint);
     }
-    else if (S.view === 'qqplaylist') {
-      $('#viewTitle').textContent = 'QQ 音乐歌单';
-      $('#viewSub').textContent = (S.qqOpenPlaylist ? esc(S.qqOpenPlaylist.name) + ` · ${S.qqPlaylist.length} 首` : (S.qqPlaylist.length ? `${S.qqPlaylist.length} 首` : '登录后同步你的 QQ 音乐歌单')) + syncTag(S.lastSyncAt.qq);   // #1
-      const qst = S.qqAuth || { loggedIn: false };
-      // —— 登录同步区 ——
-      const authBox = document.createElement('div');
-      authBox.className = 'auth-box';
-      if (qst.loggedIn) {
-        authBox.innerHTML = `
-          <div class="auth-row">
-            <span class="auth-badge on">● QQ 音乐已登录</span>
-            <button class="auth-btn" id="qqSyncBtn">🔄 同步我的歌单</button>
-            <button class="auth-btn ghost" id="qqLogoutBtn">退出登录</button>
-          </div>`;
-      } else {
-        authBox.innerHTML = `
-          <div class="auth-row">
-            <span class="auth-badge">○ 未登录</span>
-            <button class="auth-btn primary" id="qqLoginBtn2">🔑 登录 QQ 音乐（扫码同步歌单）</button>
-          </div>
-          <div class="auth-hint">登录后自动把你创建的 QQ 音乐歌单拉到下方；VIP 歌曲播放也依赖这次登录（账号需有绿钻会员权益）</div>`;
-      }
-      root.appendChild(authBox);
-      const $auth = authBox;
-      const loginBtn = $auth.querySelector('#qqLoginBtn2');
-      const syncBtn = $auth.querySelector('#qqSyncBtn');
-      const logoutBtn = $auth.querySelector('#qqLogoutBtn');
-      if (loginBtn) loginBtn.onclick = async () => {
-        loginBtn.textContent = '…等待扫码'; loginBtn.disabled = true;
+    // —— 已导入的歌曲 ——
+    const impBtn = document.createElement('button');
+    impBtn.className = 'more-btn pl-import-btn';
+    impBtn.textContent = '📋 从网易云粘贴导入';
+    impBtn.onclick = () => $('#importModal').classList.add('show');
+    root.appendChild(impBtn);
+    // 导出按钮（已导入歌单）
+    if (S.playlist.length) {
+      root.appendChild(plExportRow({ name: '网易云导入歌单', tracks: S.playlist }, 'netease-playlist'));
+    }
+    if (S.playlist.length) {
+      root.appendChild(listHead());
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = S.playlist.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, S.playlist);
+      root.appendChild(list);
+      curList = S.playlist;
+    } else {
+      showEmpty('🎵', '登录后同步歌单，或把歌曲列表粘贴进来，即可整首在线播放');
+    }
+  }
+
+  function renderQQPlaylist() {
+    $('#viewTitle').textContent = 'QQ 音乐歌单';
+    $('#viewSub').textContent = (S.qqOpenPlaylist ? esc(S.qqOpenPlaylist.name) + ` · ${S.qqPlaylist.length} 首` : (S.qqPlaylist.length ? `${S.qqPlaylist.length} 首` : '登录后同步你的 QQ 音乐歌单')) + syncTag(S.lastSyncAt.qq);   // #1
+    const qst = S.qqAuth || { loggedIn: false };
+    // —— 登录同步区 ——
+    root.appendChild(plAuthBox({
+      loggedIn: qst.loggedIn,
+      badge: 'QQ 音乐已登录',
+      loginId: 'qqLoginBtn2', syncId: 'qqSyncBtn', logoutId: 'qqLogoutBtn',
+      loginLabel: '登录 QQ 音乐（扫码同步歌单）',
+      hint: '登录后自动把你创建的 QQ 音乐歌单拉到下方（听歌走酷我解析、无需 QQ 登录）',
+      onLogin: async (btn) => {
+        btn.textContent = '…等待扫码'; btn.disabled = true;
         qrSource = 'qq';
         const t = $('#qrTitle'); if (t) t.textContent = '📱 打开「QQ」App，点右上角「扫一扫」';
         const tip = $('#qrTip'); if (tip) tip.innerHTML = '⏳ <b>35 秒自动换码</b>，看到新码立即扫（手机 QQ 扫一扫，微信/相机扫会跳下载页）。扫完在 QQ 里马上点「确认登录」，歌单自动同步';
         await window.desktop.qqAuthOpen();
-      };
-      if (syncBtn) syncBtn.onclick = async () => doQQSync();
-      if (logoutBtn) logoutBtn.onclick = async () => { await window.desktop.qqAuthLogout(); render(); };
-      // ——?同步到的歌单卡片 —?
-      if (S.qqSyncedPlaylists && S.qqSyncedPlaylists.length) {
-        const cards = document.createElement('div');
-        cards.className = 'pl-cards';
-        S.qqSyncedPlaylists.forEach(pl => {
-          const c = document.createElement('div');
-          c.className = 'pl-card';
-          c.innerHTML = `
-            <div class="pl-cover"><span></span></div>
-            <div class="pl-name">${esc(pl.name || '歌单')}</div>
-            <div class="pl-count">${pl.count || 0} 首 · <span class="pl-load">加载曲目…</span></div>`;
-          c.onclick = () => loadQQPlaylistTracks(pl, c);
-          cards.appendChild(c);
-        });
-        root.appendChild(cards);
-      } else if (qst.loggedIn && !(S.qqSyncedPlaylists && S.qqSyncedPlaylists.length)) {
-        const hint = document.createElement('div');
-        hint.className = 'auth-hint';
-        hint.textContent = '点「同步我的歌单」，把你 QQ 音乐创建的歌单拉到这里';
-        root.appendChild(hint);
-      }
-      // —— 已打开的歌单页 ——
-      if (S.qqPlaylist.length) {
-        const back = document.createElement('button');
-        back.className = 'more-btn pl-import-btn';
-        back.textContent = '← 返回歌单列表';
-        back.onclick = () => { S.qqOpenPlaylist = null; S.qqPlaylist = []; render(); };
-        root.appendChild(back);
-        // 导出按钮
-        const exportRow2 = document.createElement('div');
-        exportRow2.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;';
-        const expBtn2 = document.createElement('button');
-        expBtn2.className = 'more-btn';
-        expBtn2.textContent = '📤 导出为 JSON';
-        expBtn2.onclick = () => exportPlaylistAsJSON({ name: (S.qqOpenPlaylist && S.qqOpenPlaylist.name) || 'QQ歌单', tracks: S.qqPlaylist }, 'qq-playlist-' + Date.now() + '.json');
-        const csvBtn2 = document.createElement('button');
-        csvBtn2.className = 'more-btn';
-        csvBtn2.textContent = '📤 导出为 CSV';
-        csvBtn2.onclick = () => exportPlaylistAsCSV({ name: (S.qqOpenPlaylist && S.qqOpenPlaylist.name) || 'QQ歌单', tracks: S.qqPlaylist }, 'qq-playlist-' + Date.now() + '.csv');
-        const m3uBtn2 = document.createElement('button');
-        m3uBtn2.className = 'more-btn';
-        m3uBtn2.textContent = '📤 导出为 M3U';
-        m3uBtn2.onclick = () => exportPlaylistAsM3U({ name: (S.qqOpenPlaylist && S.qqOpenPlaylist.name) || 'QQ歌单', tracks: S.qqPlaylist }, 'qq-playlist-' + Date.now() + '.m3u');
-        exportRow2.appendChild(expBtn2);
-        exportRow2.appendChild(csvBtn2);
-        exportRow2.appendChild(m3uBtn2);
-        root.appendChild(exportRow2);
-        root.appendChild(listHead());
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = S.qqPlaylist.map((t, i) => rowHTML(t, i)).join('');
-        wireList(list, S.qqPlaylist);
-        root.appendChild(list);
-        curList = S.qqPlaylist;
-      } else if (!(S.qqSyncedPlaylists && S.qqSyncedPlaylists.length)) {
-        showEmpty('🎵', '登录 QQ 音乐后同步歌单，点歌单卡片即可整首在线播放');
-      }
-    }
-    else if (S.view === 'history') {
-      $('#viewTitle').textContent = '播放历史';
-      $('#viewSub').textContent = S.history.length ? `${S.history.length} 首` : '还没有播放记录';
-      if (!S.history.length) {
-        showEmpty('🕘', '还没有播放记录<br>播放过的歌曲会自动记录在这里');
-      } else {
-        const lastT = S.history[0].t;
-        const curT = S.queue[S.currentIndex];
-        if (!curT || tid(curT) !== tid(lastT)) {
-          const back = document.createElement('button');
-          back.className = 'more-btn pl-import-btn';
-          back.innerHTML = '↩ 回到上次听的位置</b>' + esc(lastT.trackName) + '</b></button>';
-          back.onclick = () => {
-            S.queue = [lastT];
-            S.currentIndex = 0;
-            S.view = 'queue';
-            document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'queue'));
-            loadAndPlay(lastT);
-            render();
-          };
-          root.appendChild(back);
-        }
-        root.appendChild(listHead());
-        const list = document.createElement('div');
-        list.className = 'list';
-        list.innerHTML = S.history.map((h, i) => rowHTML(h.t, i)).join('');
-        wireList(list, S.history.map(h => h.t));
-        root.appendChild(list);
-        curList = S.history.map(h => h.t);
-      }
-    }
-    else if (S.view === 'myplaylist') {
-      $('#viewTitle').textContent = '我的歌单';
-      $('#viewSub').textContent = S.myOpenPl ? esc(S.myOpenPl.name) + ` · ${S.myOpenPl.tracks.length} 首` : '自建歌单（自动保存）';
-      const mbtn = document.createElement('button');
-      mbtn.className = 'more-btn pl-import-btn';
-      mbtn.textContent = '＋ 新建歌单';
-      mbtn.onclick = () => {
-        const name = (prompt('歌单名称') || '').trim();
-        if (name) { S.myPlaylists.push({ id: 'pl_' + Date.now(), name, tracks: [] }); persistMyPl(); render(); }
-      };
-      root.appendChild(mbtn);
-      if (!S.myOpenPl) {
-        const smartHead = document.createElement('div');
-        smartHead.textContent = '智能歌单';
-        smartHead.style.cssText = 'font-size:12.5px;color:var(--muted);margin:12px 0 6px;';
-        root.appendChild(smartHead);
-        const smartWrap = document.createElement('div');
-        smartWrap.className = 'pl-cards';
-        SMART_DEFS.forEach(sd => {
-          const tracks = smartTracks(sd.kind);
-          const c = document.createElement('div');
-          c.className = 'pl-card';
-          c.innerHTML = '<div class="pl-cover"><span>' + sd.icon + '</span></div><div class="pl-name">' + sd.name + '</div><div class="pl-count">' + tracks.length + ' 首 · <span class="pl-load">点开…</span></div>';
-          c.onclick = () => { if (!tracks.length) { toast('这里还没有内容，多听几首就有了', 'err'); return; } S.myOpenPl = { name: sd.name, tracks: tracks, smart: true }; render(); };
-          smartWrap.appendChild(c);
-        });
-        root.appendChild(smartWrap);
-      }
-      if (S.myPlaylists.length) {
-        const cards = document.createElement('div');
-        cards.className = 'pl-cards';
-        S.myPlaylists.forEach(pl => {
-          const c = document.createElement('div');
-          c.className = 'pl-card' + (S.myOpenPl && S.myOpenPl.id === pl.id ? ' active' : '');
-          c.innerHTML = `
-            <div class="pl-cover">${pl.cover ? `<img src="${esc(pl.cover)}" onerror="this.style.visibility='hidden'">` : (pl.tracks.length && coverOf(pl.tracks[0]) ? `<img src="${esc(coverOf(pl.tracks[0]).replace('100x100', '200x200'))}" onerror="this.style.visibility='hidden'">` : '<span></span>')}</div>
-            <div class="pl-name">${esc(pl.name)}</div>
-            <div class="pl-count">${pl.tracks.length} 首 · <span class="pl-load">点开…</span></div>
-            <button class="pl-menu" title="歌单操作">⋯</button>`;
-          c.onclick = () => { S.myOpenPl = pl; render(); };
-          // —— 歌单管理菜单（2026-10-25）：重命名 / 清空 / 删除（二次点击确认）——
-          c.querySelector('.pl-menu').onclick = (e) => {
-            e.stopPropagation();
-            const oldM = c.querySelector('.pl-menu-m');
-            if (oldM) { oldM.remove(); return; }
-            const m = document.createElement('div');
-            m.className = 'pl-menu-m';
-            m.innerHTML = '<button data-a="cov">🖼 更换封面</button><button data-a="ren">✏ 重命名</button><button data-a="clr">🗑 清空歌曲</button><button data-a="del">🗑 删除歌单</button>';
-            c.appendChild(m);
-            const dismiss = () => m.remove();
-            document.addEventListener('click', dismiss, { once: true });
-            const arm = (btn, label, fn) => {
-              btn.onclick = (ev) => {
-                ev.stopPropagation();
-                if (btn.dataset.armed) { dismiss(); fn(); return; }
-                btn.dataset.armed = '1';
-                btn.textContent = '再点一次确认';
-                btn.classList.add('danger');
-                setTimeout(() => { btn.textContent = label; btn.dataset.armed = ''; btn.classList.remove('danger'); }, 2500);
-              };
-            };
-            m.querySelector('[data-a="ren"]').onclick = (ev) => {
-              ev.stopPropagation();
-              dismiss();
-              const nm = c.querySelector('.pl-name');
-              nm.innerHTML = '<input class="pl-rename" value="' + esc(pl.name) + '" spellcheck="false">';
-              const inp = nm.querySelector('input');
-              inp.focus(); inp.select();
-              let done = false;
-              const finish = (save) => {
-                if (done) return; done = true;
-                const v = inp.value.trim();
-                if (save && v) pl.name = v;
-                persistMyPl(); render();
-              };
-              inp.onkeydown = (ev2) => { if (ev2.key === 'Enter') finish(true); if (ev2.key === 'Escape') finish(false); };
-              inp.onblur = () => finish(true);
-            };
-            m.querySelector('[data-a="cov"]').onclick = async (ev) => {
-              ev.stopPropagation();
-              dismiss();
-              if (!window.desktop || !window.desktop.pickImage) { toast('更换封面需要桌面版', 'err'); return; }
-              try {
-                const r = await window.desktop.pickImage();
-                if (!r || !r.ok) { if (r && r.err) toast(r.err, 'err'); return; }
-                pl.cover = r.dataUrl;
-                persistMyPl(); render();
-                toast('封面已更新');
-              } catch (err) { toast('选择封面失败：' + err.message, 'err'); }
-            };
-            arm(m.querySelector('[data-a="clr"]'), '🗑 清空歌曲', () => {
-              pl.tracks = []; persistMyPl(); render();
-              toast('已清空歌单「' + pl.name + '」');
-            });
-            arm(m.querySelector('[data-a="del"]'), '删除歌单', () => {
-              S.myPlaylists = S.myPlaylists.filter(x => x.id !== pl.id);
-              if (S.myOpenPl && S.myOpenPl.id === pl.id) S.myOpenPl = null;
-              persistMyPl(); render();
-              toast('已删除歌单「' + pl.name + '」');
-            });
-          };
-          cards.appendChild(c);
-        });
-        root.appendChild(cards);
-      }
-      if (S.myOpenPl) {
-        const back = document.createElement('button');
-        back.className = 'more-btn pl-import-btn';
-        back.textContent = '← 返回我的歌单';
-        back.onclick = () => { S.myOpenPl = null; render(); };
-        root.appendChild(back);
-        // 导出按钮（我的歌单）
-        if (S.myOpenPl && S.myOpenPl.tracks.length) {
-          const exportRow3 = document.createElement('div');
-          exportRow3.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;';
-          const expBtn3 = document.createElement('button');
-          expBtn3.className = 'more-btn';
-          expBtn3.textContent = '📤 导出为 JSON';
-          expBtn3.onclick = () => exportPlaylistAsJSON(S.myOpenPl, (S.myOpenPl.name || 'myplaylist') + '-' + Date.now() + '.json');
-          const csvBtn3 = document.createElement('button');
-          csvBtn3.className = 'more-btn';
-          csvBtn3.textContent = '📤 导出为 CSV';
-          csvBtn3.onclick = () => exportPlaylistAsCSV(S.myOpenPl, (S.myOpenPl.name || 'myplaylist') + '-' + Date.now() + '.csv');
-          const m3uBtn3 = document.createElement('button');
-          m3uBtn3.className = 'more-btn';
-          m3uBtn3.textContent = '📤 导出为 M3U';
-          m3uBtn3.onclick = () => exportPlaylistAsM3U(S.myOpenPl, (S.myOpenPl.name || 'myplaylist') + '-' + Date.now() + '.m3u');
-          exportRow3.appendChild(expBtn3);
-          exportRow3.appendChild(csvBtn3);
-          exportRow3.appendChild(m3uBtn3);
-          root.appendChild(exportRow3);
-        }
-        if (S.myOpenPl && S.myOpenPl.tracks.length) {
-          root.appendChild(listHead());
-          const list = document.createElement('div');
-          list.className = 'list';
-          list.innerHTML = S.myOpenPl.tracks.map((t, i) => rowHTML(t, i)).join('');
-          wireList(list, S.myOpenPl.tracks);
-          root.appendChild(list);
-          curList = S.myOpenPl.tracks;
-        }
-      } else if (!S.myPlaylists.length) {
-        showEmpty('🗂', '还没有自建歌单<br>点上方「＋ 新建歌单」创建，或在歌曲行点 ＋ 加入');
-      }
-    }
-    else if (S.view === 'stats') {   // 使用统计（2026-11-15）
-      $('#viewTitle').textContent = '使用统计';
-      $('#viewSub').textContent = '';
-      const statsData = getStats();
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'display:flex;flex-direction:column;gap:16px;padding:8px 0;max-width:640px;';
-      // 概览卡片
-      const summary = document.createElement('div');
-      summary.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:12px;';
-      const summaryItems = [
-        { label: '本地歌曲', value: statsData.localCount, icon: '💿' },
-        { label: '在线收藏', value: statsData.favCount, icon: '❤️' },
-        { label: '播放历史', value: statsData.historyCount, icon: '🕘' },
-      ];
-      summaryItems.forEach(item => {
-        const card = document.createElement('div');
-        card.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center;';
-        card.innerHTML = `<div style="font-size:24px;margin-bottom:6px">${item.icon}</div><div style="font-size:22px;font-weight:700">${item.value}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${item.label}</div>`;
-        summary.appendChild(card);
+      },
+      onSync: () => doQQSync(),
+      onLogout: async () => { await window.desktop.qqAuthLogout(); render(); },
+    }));
+    // —— 同步到的歌单卡片 ——
+    if (S.qqSyncedPlaylists && S.qqSyncedPlaylists.length) {
+      const cards = document.createElement('div');
+      cards.className = 'pl-cards';
+      S.qqSyncedPlaylists.forEach(pl => {
+        const c = document.createElement('div');
+        c.className = 'pl-card';
+        c.innerHTML = `
+          <div class="pl-cover"><span></span></div>
+          <div class="pl-name">${esc(pl.name || '歌单')}</div>
+          <div class="pl-count">${pl.count || 0} 首 · <span class="pl-load">加载曲目…</span></div>`;
+        c.onclick = () => loadQQPlaylistTracks(pl, c);
+        cards.appendChild(c);
       });
-      wrap.appendChild(summary);
-      // 听歌报告（2026-12-18）：按天聚合数据 → 周/年报分享长图
-      const rptRow = document.createElement('div');
-      rptRow.style.cssText = 'display:flex;gap:10px;align-items:center;';
-      const rptBtn = document.createElement('button');
-      rptBtn.className = 'more-btn';
-      rptBtn.textContent = '📊 生成听歌报告';
-      rptBtn.style.cssText = 'padding:10px 22px;font-size:13px;';
-      rptBtn.onclick = () => openReport('week');
-      rptRow.appendChild(rptBtn);
-      wrap.appendChild(rptRow);
-      // —— 本周（近 7 天）统计卡（2026-12-07）：播放次数 / 时长 / 歌曲 TOP / 艺人 TOP ——
-      {
-        const wk = statsData.week || { plays: 0, ms: 0, songs: [], artists: [] };
-        const weekCard = document.createElement('div');
-        weekCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
-        weekCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">📅 本周（近 7 天）'
-          + '<span style="font-weight:400;font-size:12px;color:var(--muted);margin-left:8px">基于最近 100 条播放记录估算</span></h3>';
-        const wkHead = document.createElement('div');
-        wkHead.style.cssText = 'display:flex;gap:12px;margin-bottom:12px;';
-        wkHead.innerHTML =
-          '<div style="flex:1;padding:10px;background:rgba(255,255,255,.03);border-radius:8px;text-align:center"><div style="font-size:20px;font-weight:700">' + wk.plays + '</div><div style="font-size:12px;color:var(--muted);margin-top:2px">播放次数</div></div>'
-          + '<div style="flex:1;padding:10px;background:rgba(255,255,255,.03);border-radius:8px;text-align:center"><div style="font-size:20px;font-weight:700">' + fmt(wk.ms / 1000) + '</div><div style="font-size:12px;color:var(--muted);margin-top:2px">收听时长</div></div>';
-        weekCard.appendChild(wkHead);
-        if (wk.songs.length) {
-          const s = document.createElement('div');
-          s.style.cssText = 'display:flex;flex-direction:column;gap:6px;font-size:13px;';
-          s.innerHTML = '<div style="font-size:13px;font-weight:600;margin-top:4px">🔥 本周歌曲 TOP</div>'
-            + wk.songs.map((it, idx) => '<div style="display:flex;gap:10px;align-items:center;padding:2px 0"><span style="width:20px;text-align:center;color:' + (idx < 3 ? 'var(--text)' : 'var(--muted)') + '">' + (idx + 1) + '</span><span style="flex:1">' + esc(it.name) + '</span><b style="color:var(--accent)">' + it.count + '</b></div>').join('');
-          weekCard.appendChild(s);
-        }
-        if (wk.artists.length) {
-          const a = document.createElement('div');
-          a.style.cssText = 'display:flex;flex-direction:column;gap:6px;font-size:13px;';
-          a.innerHTML = '<div style="font-size:13px;font-weight:600;margin-top:8px">🎤 本周艺人 TOP</div>'
-            + wk.artists.map((it, idx) => '<div style="display:flex;gap:10px;align-items:center;padding:2px 0"><span style="width:20px;text-align:center;color:var(--muted)">' + (idx + 1) + '</span><span style="flex:1">' + esc(it.name) + '</span><b style="color:#7B5CFF">' + it.count + '</b></div>').join('');
-          weekCard.appendChild(a);
-        }
-        if (!wk.plays) weekCard.appendChild(Object.assign(document.createElement('div'), { textContent: '本周还没有播放记录', style: 'font-size:13px;color:var(--muted)' }));
-        wrap.appendChild(weekCard);
-      }
+      root.appendChild(cards);
+    } else if (qst.loggedIn && !(S.qqSyncedPlaylists && S.qqSyncedPlaylists.length)) {
+      const hint = document.createElement('div');
+      hint.className = 'auth-hint';
+      hint.textContent = '点「同步我的歌单」，把你 QQ 音乐创建的歌单拉到这里';
+      root.appendChild(hint);
+    }
+    // —— 已打开的歌单页 ——
+    if (S.qqPlaylist.length) {
+      const back = document.createElement('button');
+      back.className = 'more-btn pl-import-btn';
+      back.textContent = '← 返回歌单列表';
+      back.onclick = () => { S.qqOpenPlaylist = null; S.qqPlaylist = []; render(); };
+      root.appendChild(back);
       // 导出按钮
-      const exportRow = document.createElement('div');
-      exportRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0;';
-      const exportBtn = document.createElement('button');
-      exportBtn.className = 'more-btn';
-      exportBtn.textContent = '📊 导出统计';
-      exportBtn.onclick = () => exportStats();
-      exportRow.appendChild(exportBtn);
-      wrap.appendChild(exportRow);
-      // 播放次数 Top 5
-      if (statsData.playCounts.length) {
-        const topSection = document.createElement('div');
-        topSection.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
-        topSection.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">🔥 播放次数 TOP 5</h3>';
-        const topList = document.createElement('div');
-        topList.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
-        statsData.playCounts.slice(0, 5).forEach((item, idx) => {
-          const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;';
-          row.innerHTML = `<span style="font-size:14px;color:${idx<3?'var(--text)':'var(--muted)'};width:24px;text-align:center">${idx+1}</span><span style="flex:1">${esc(item.name)}</span><span style="font-weight:600;color:var(--accent)">${item.count}</span>`;
-          topList.appendChild(row);
-        });
-        topSection.appendChild(topList);
-        wrap.appendChild(topSection);
-      }
-      // 艺人 Top 5
-      if (statsData.artistCounts.length) {
-        const artistSection = document.createElement('div');
-        artistSection.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
-        artistSection.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">🎤 收听艺人 TOP 5</h3>';
-        const artistList = document.createElement('div');
-        artistList.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
-        statsData.artistCounts.slice(0, 5).forEach((item, idx) => {
-          const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;';
-          row.innerHTML = `<span style="font-size:14px;color:var(--muted);width:24px;text-align:center">${idx+1}</span><span style="flex:1">${esc(item.name)}</span><span style="font-weight:600;color:#7B5CFF">${item.count}</span>`;
-          artistList.appendChild(row);
-        });
-        artistSection.appendChild(artistList);
-        wrap.appendChild(artistSection);
-      }
-      // 本地音乐统计
-      if (statsData.localStats) {
-        const localStats = document.createElement('div');
-        localStats.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
-        localStats.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">💾 本地音乐统计</h3>';
-        const statsGrid = document.createElement('div');
-        statsGrid.style.cssText = 'display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:13px;';
-        statsGrid.innerHTML = `
-          <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📁 文件夹：${statsData.localStats.folders}</div>
-          <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📦 总大小：${statsData.localStats.totalSize}</div>
-          <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📊 格式分布：${statsData.localStats.formats}</div>
-          <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">⏱ 总时长：${statsData.localStats.totalDuration}</div>
-        `;
-        localStats.appendChild(statsGrid);
-        wrap.appendChild(localStats);
-      }
-      root.appendChild(wrap);
+      root.appendChild(plExportRow({ name: (S.qqOpenPlaylist && S.qqOpenPlaylist.name) || 'QQ歌单', tracks: S.qqPlaylist }, 'qq-playlist'));
+      root.appendChild(listHead());
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = S.qqPlaylist.map((t, i) => rowHTML(t, i)).join('');
+      wireList(list, S.qqPlaylist);
+      root.appendChild(list);
+      curList = S.qqPlaylist;
+    } else if (!(S.qqSyncedPlaylists && S.qqSyncedPlaylists.length)) {
+      showEmpty('🎵', '登录 QQ 音乐后同步歌单，点歌单卡片即可整首在线播放');
     }
-    else if (S.view === 'timer') {
-      // 睡眠定时（2026-11-15）
-      $('#viewTitle').textContent = '睡眠定时';
-      $('#viewSub').textContent = '';
-      // 创建或复用持久化 timer 容器
-      if (!window._timerContainer) {
-        // === 首次渲染：创建完整持久化 DOM ===
-        window._timerContainer = document.createElement('div');
-        window._timerContainer.style.cssText = 'display:flex;flex-direction:column;gap:16px;max-width:500px;align-items:center;';
-        // 构建 roll 数字柱
-        const rollContainer = document.createElement('div');
-        rollContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;font-size:64px;font-weight:900;letter-spacing:2px;';
-        rollContainer.id = 'rollContainer';
-        const slotDefs = [
-          { type: 'digit', idx: 0 },
-          { type: 'digit', idx: 1 },
-          { type: 'sep' },
-          { type: 'digit', idx: 2 },
-          { type: 'digit', idx: 3 },
-          { type: 'sep' },
-          { type: 'digit', idx: 4 },
-          { type: 'digit', idx: 5 },
-        ];
-        slotDefs.forEach(slot => {
-          if (slot.type === 'sep') {
-            const sep = document.createElement('span');
-            sep.style.cssText = 'font-weight:900;color:var(--muted);margin:0 8px;font-size:inherit;opacity:0.4;';
-            sep.textContent = ':';
-            rollContainer.appendChild(sep);
-          } else {
-            const col = document.createElement('span');
-            col.style.cssText = 'position:relative;width:0.75em;height:1em;overflow:hidden;display:inline-flex;justify-content:center;';
-            col.id = 'rd' + slot.idx;
-            const digitInner = document.createElement('span');
-            digitInner.style.cssText = 'position:absolute;left:0;width:100%;display:flex;flex-direction:column;align-items:center;transition:transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);will-change:transform;';
-            digitInner.className = 'roll-digit';
-            for (let d = 0; d < 10; d++) {
-              const sp = document.createElement('span');
-              sp.style.cssText = 'height:1em;line-height:1;display:block;text-align:center;width:100%;color:var(--accent);';
-              sp.textContent = d;
-              digitInner.appendChild(sp);
-            }
-            col.appendChild(digitInner);
-            rollContainer.appendChild(col);
-          }
-        });
-        window._timerContainer.appendChild(rollContainer);
-        // 描述文字
-        const desc = document.createElement('div');
-        desc.style.cssText = 'color:var(--muted);font-size:13px;text-align:center;margin-top:12px;';
-        desc.id = 'timerDesc';
-        window._timerContainer.appendChild(desc);
-        // 取消按钮
-        const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'more-btn';
-        cancelBtn.id = 'cancelTimer';
-        cancelBtn.textContent = '取消定时';
-        cancelBtn.style.cssText = 'margin-top:16px;';
-        window._timerContainer.appendChild(cancelBtn);
-        // === 早起闹钟（#9，2026-11-21）：每天到点自动开始播放；主进程每 15s 巡检，不受渲染进程节流影响 ===
-        const wakeCard = document.createElement('div');
-        wakeCard.id = 'wakeCard';
-        wakeCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:18px;text-align:center;margin-top:20px;width:100%;';
-        wakeCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">🔔 早起闹钟</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">每天在指定时间自动开始播放（需保持应用开着）</p>';
-        const wakeRow = document.createElement('div');
-        wakeRow.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;';
-        const wakeInput = document.createElement('input');
-        wakeInput.type = 'time';
-        wakeInput.style.cssText = 'background:rgba(255,255,255,.08);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--text);font-size:14px;';
-        const wakeSaveBtn = document.createElement('button');
-        wakeSaveBtn.className = 'more-btn'; wakeSaveBtn.textContent = '设定';
-        const wakeCancelBtn = document.createElement('button');
-        wakeCancelBtn.className = 'more-btn'; wakeCancelBtn.textContent = '取消';
-        wakeRow.appendChild(wakeInput); wakeRow.appendChild(wakeSaveBtn); wakeRow.appendChild(wakeCancelBtn);
-        wakeCard.appendChild(wakeRow);
-        const wakeStatus = document.createElement('div');
-        wakeStatus.id = 'wakeStatus';
-        wakeStatus.style.cssText = 'margin-top:12px;font-size:13px;color:var(--muted);';
-        wakeCard.appendChild(wakeStatus);
-        window._timerContainer.appendChild(wakeCard);
-        function renderWakeStatus() {
-          const v = localStorage.getItem('mh_wake');
-          wakeStatus.textContent = v ? '✅ 已设定：每天 ' + v + ' 开始播放' : '未设定';
-        }
-        wakeSaveBtn.onclick = () => {
-          const v = wakeInput.value;
-          if (!/^\d{2}:\d{2}$/.test(v)) { toast('请先选择时间', 'err'); return; }
-          localStorage.setItem('mh_wake', v);
-          if (window.desktop.armWake) window.desktop.armWake(v);
-          toast('⏰ 已设定早起闹钟：每天 ' + v + ' 开始播放');
-          renderWakeStatus();
-        };
-        wakeCancelBtn.onclick = () => {
-          localStorage.removeItem('mh_wake');
-          if (window.desktop.disarmWake) window.desktop.disarmWake();
-          toast('已取消早起闹钟');
-          renderWakeStatus();
-        };
-        renderWakeStatus();
-        // === 登录态直传（B2，2026-12-19）：桌面导出 JSON（QQ+网易云 cookie）→ 手机 SAF 导入，免重复登录 ===
-        if (window.desktop.exportLoginState || window.desktop.importLoginState) {
-          const lsCard = document.createElement('div');
-          lsCard.id = 'loginStateCard';
-          lsCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:18px;text-align:center;margin-top:20px;';
-          if (window.desktop.exportLoginState) {
-            lsCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">📤 导出登录态</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">把电脑上的 QQ 音乐 / 网易云登录态导出为 JSON 文件，传到手机后在手机版「导入登录态」使用，免去重复登录。</p>';
-            const lsBtn = document.createElement('button');
-            lsBtn.className = 'more-btn'; lsBtn.textContent = '导出…';
-            lsBtn.onclick = async () => {
-              try {
-                const st = await window.desktop.exportLoginState();
-                if (!st || (!st.qq && !st.ne)) { toast('电脑上还没有登录任何账号', 'err'); return; }
-                const wr = await window.desktop.saveLoginStateFile(JSON.stringify(st));
-                if (wr && wr.ok) toast('✅ 登录态已导出');
-                else if (!wr || !wr.cancelled) toast('导出失败：' + ((wr && wr.err) || '未知错误'), 'err');
-              } catch (e) { toast('导出失败：' + (e && e.message || e), 'err'); }
-            };
-            lsCard.appendChild(lsBtn);
-          } else {
-            lsCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">📥 导入登录态</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">选择电脑上「导出登录态」生成的 JSON 文件，把登录态搬到手机上（QQ 音乐 / 网易云）。</p>';
-            const lsBtn = document.createElement('button');
-            lsBtn.className = 'more-btn'; lsBtn.textContent = '选择文件…';
-            lsBtn.onclick = async () => {
-              try {
-                const r = await window.desktop.importLoginState();
-                if (!r) return;                                  // 用户取消 → 静默
-                if (!r.ok) { toast('导入失败：' + (r.err || '文件无法解析'), 'err'); return; }
-                const parts = [];
-                if (r.qq) parts.push('QQ 音乐');
-                if (r.ne) parts.push('网易云');
-                toast(parts.length ? '✅ 已导入 ' + parts.join(' + ') + ' 登录态' : '⚠️ 文件里没有可导入的登录态', parts.length ? '' : 'err');
-              } catch (e) { toast('导入失败：' + (e && e.message || e), 'err'); }
-            };
-            lsCard.appendChild(lsBtn);
-          }
-          if (window._timerContainer) window._timerContainer.appendChild(lsCard);
-        }
-        // 初始化所有数字柱归位 0
-        for (let i = 0; i < 6; i++) {
-          const el = document.getElementById('rd' + i);
-          if (el) el.querySelector('.roll-digit').style.transform = 'translateY(0)';
-        }
-        // 选择时长界面（初始状态）
-        const selCard = document.createElement('div');
-        selCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:20px;text-align:center;display:none;';
-        selCard.id = 'timerSelCard';
-        selCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">⏰ 定时关闭音乐</h3><p style="font-size:13px;color:var(--muted);margin-bottom:16px">音乐将在选定时间后自动停止播放</p>';
-        const presets = [15, 30, 45, 60, 90, 120];
-        const presetRow = document.createElement('div');
-        presetRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:16px;';
-        presets.forEach(min => {
-          const btn = document.createElement('button');
-          btn.className = 'more-btn';
-          btn.textContent = min + ' 分钟';
-          btn.onclick = () => startTimer(min * 60);
-          presetRow.appendChild(btn);
-        });
-        selCard.appendChild(presetRow);
-        // 自定义时间
-        const customRow = document.createElement('div');
-        customRow.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;';
-        const minInput = document.createElement('input');
-        minInput.type = 'number'; minInput.min = '1'; minInput.max = '480';
-        minInput.style.cssText = 'width:80px;background:rgba(255,255,255,.08);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--text);font-size:14px;';
-        minInput.placeholder = '分钟';
-        const customBtn = document.createElement('button');
-        customBtn.className = 'more-btn';
-        customBtn.textContent = '设定';
-        customBtn.onclick = () => {
-          const m = parseInt(minInput.value);
-          if (m && m > 0 && m <= 480) startTimer(m * 60);
-        };
-        customRow.appendChild(minInput);
-        customRow.appendChild(customBtn);
-        selCard.appendChild(customRow);
-        // 播完即停（2026-12-18）：睡眠定时变体——不定点硬切，当前曲播完即停
-        const stopRow = document.createElement('div');
-        stopRow.style.cssText = 'margin-top:16px;padding-top:14px;border-top:1px solid var(--border);';
-        const stopBtn = document.createElement('button');
-        stopBtn.className = 'more-btn'; stopBtn.id = 'stopAfterBtn';
-        const stopStatus = document.createElement('div');
-        stopStatus.id = 'stopAfterStatus';
-        stopStatus.style.cssText = 'margin-top:8px;font-size:12px;color:var(--muted);';
-        const renderStopAfter = () => {
-          stopBtn.textContent = S.stopAfterCurrent ? '🌙 播完即停（已设定 · 点击取消）' : '🌙 播完即停';
-          stopStatus.textContent = S.stopAfterCurrent ? '当前歌曲播放结束后将自动停止播放' : '适合睡前听：听完当前这首自然停止，不硬切';
-        };
-        stopBtn.onclick = () => {
-          S.stopAfterCurrent = !S.stopAfterCurrent;
-          if (S.stopAfterCurrent && S.timerActive) {
-            S.timerActive = false; S.timerEnd = null; S.timerNotify = null;
-            if (_timerInterval) { clearInterval(_timerInterval); _timerInterval = null; }
-            toast('已切换为播完即停（倒计时已取消）');
-          } else {
-            toast(S.stopAfterCurrent ? '🌙 播完即停：当前曲播完后停止' : '已取消播完即停');
-          }
-          renderStopAfter(); render();
-        };
-        stopRow.appendChild(stopBtn); stopRow.appendChild(stopStatus);
-        selCard.appendChild(stopRow);
-        renderStopAfter();
-        window._timerContainer.appendChild(selCard);
-      }
-      // 先挂回 DOM，后续 getElementById 才能命中（render 开头会把容器摘除）
-      if (!root.contains(window._timerContainer)) root.appendChild(window._timerContainer);
-      // 切换显示：计时器 vs 选择界面
-      if (S.timerActive) {
-        const selCard = document.getElementById('timerSelCard');
-        const rollC = document.getElementById('rollContainer');
-        const descEl = document.getElementById('timerDesc');
-        if (selCard) selCard.style.display = 'none';
-        if (rollC) rollC.style.display = 'flex';
-        if (descEl) descEl.style.display = 'block';
-        updateTimerRoll();
-        if (S.timerEnd - Date.now() <= 0) {
-          S.timerActive = false; S.timerEnd = null; S.timerNotify = null;
-          persistSession();
+  }
+
+  function renderHistory() {
+    $('#viewTitle').textContent = '播放历史';
+    $('#viewSub').textContent = S.history.length ? `${S.history.length} 首` : '还没有播放记录';
+    if (!S.history.length) {
+      showEmpty('🕘', '还没有播放记录<br>播放过的歌曲会自动记录在这里');
+    } else {
+      const lastT = S.history[0].t;
+      const curT = S.queue[S.currentIndex];
+      if (!curT || tid(curT) !== tid(lastT)) {
+        const back = document.createElement('button');
+        back.className = 'more-btn pl-import-btn';
+        back.innerHTML = '<b>↩ 回到上次听的位置</b> · ' + esc(lastT.trackName);
+        back.onclick = () => {
+          S.queue = [lastT];
+          S.currentIndex = 0;
+          S.view = 'queue';
+          document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === 'queue'));
+          loadAndPlay(lastT);
           render();
-          return;
+        };
+        root.appendChild(back);
       }
-    } else {    const selCard = document.getElementById('timerSelCard');
-        const rollC = document.getElementById('rollContainer');
-        const descEl = document.getElementById('timerDesc');
-        if (selCard) selCard.style.display = 'block';
-        if (rollC) rollC.style.display = 'none';
-        if (descEl) descEl.style.display = 'none';
-      }
-      // 确保插入 root
-      if (!root.contains(window._timerContainer)) {
-        root.appendChild(window._timerContainer);
-      }
-    // 恢复持久化计时器容器（在 view 分支之后统一恢复）?
-  }  // 闭合 timer 分支（view 分发链结束）
-    if (S.view === 'export') {
-      // 导出面板（2026-11-15）
-      $('#viewTitle').textContent = '导出';
-      $('#viewSub').textContent = '';
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'display:flex;flex-direction:column;gap:16px;max-width:560px;';
-      // 全局导出
-      const globalCard = document.createElement('div');
-      globalCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:20px;';
-      globalCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">📤 全局导出</h3><p style="font-size:13px;color:var(--muted);margin-bottom:16px">导出所有本地数据：收藏、歌单、历史、统计、本地库索引</p>';
-      const globalBtn = document.createElement('button');
-      globalBtn.className = 'more-btn';
-      globalBtn.textContent = '导出完整备份 (JSON)';
-      globalBtn.onclick = () => exportAllData();
-      const restoreBtn = document.createElement('button');
-      restoreBtn.className = 'more-btn';
-      restoreBtn.textContent = '📥 恢复备份 (JSON)';
-      restoreBtn.style.marginLeft = '8px';
-      const restoreInput = document.createElement('input');
-      restoreInput.type = 'file';
-      restoreInput.accept = '.json,application/json';
-      restoreInput.style.display = 'none';
-      restoreInput.onchange = () => {
-        const f = restoreInput.files && restoreInput.files[0];
-        if (!f) return;
-        const rd = new FileReader();
-        rd.onload = () => { try { applyBackup(JSON.parse(rd.result)); } catch (e) { toast('备份文件解析失败：' + e.message, 'err'); } restoreInput.value = ''; };
-        rd.onerror = () => { toast('读取备份文件失败', 'err'); restoreInput.value = ''; };
-        rd.readAsText(f);
-      };
-      restoreBtn.onclick = () => { if (!confirm('恢复备份将覆盖当前的收藏/歌单/历史/统计/评分，确定继续？')) return; restoreInput.click(); };
-      globalCard.appendChild(globalBtn);
-      globalCard.appendChild(restoreBtn);
-      globalCard.appendChild(restoreInput);
-      wrap.appendChild(globalCard);
-      // 导出说明
-      const infoCard = document.createElement('div');
-      infoCard.style.cssText = 'background:rgba(255,255,255,.03);border-radius:12px;padding:16px;font-size:12px;color:var(--muted);line-height:1.6;';
-      infoCard.innerHTML = '<strong>格式说明</strong><br>· JSON：完整结构，可重新导入<br>· CSV：表格格式，Excel/WPS 可直接打开<br>· M3U：标准播放列表格式，支持其他播放器导入';
-      wrap.appendChild(infoCard);
-      root.appendChild(wrap);
+      root.appendChild(listHead());
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = S.history.map((h, i) => rowHTML(h.t, i)).join('');
+      wireList(list, S.history.map(h => h.t));
+      root.appendChild(list);
+      curList = S.history.map(h => h.t);
     }
+  }
+
+  function renderMyPlaylist() {
+    $('#viewTitle').textContent = '我的歌单';
+    $('#viewSub').textContent = S.myOpenPl ? esc(S.myOpenPl.name) + ` · ${S.myOpenPl.tracks.length} 首` : '自建歌单（自动保存）';
+    const mbtn = document.createElement('button');
+    mbtn.className = 'more-btn pl-import-btn';
+    mbtn.textContent = '＋ 新建歌单';
+    mbtn.onclick = () => {
+      const name = (prompt('歌单名称') || '').trim();
+      if (name) { S.myPlaylists.push({ id: 'pl_' + Date.now(), name, tracks: [] }); persistMyPl(); render(); }
+    };
+    root.appendChild(mbtn);
+    // 歌单文件导入（2027-01-01）
+    const ibtn = document.createElement('button');
+    ibtn.className = 'more-btn pl-import-btn';
+    ibtn.textContent = '📥 导入文件';
+    ibtn.onclick = () => importPlaylistFile();
+    root.appendChild(ibtn);
+    if (!S.myOpenPl) {
+      const smartHead = document.createElement('div');
+      smartHead.textContent = '智能歌单';
+      smartHead.style.cssText = 'font-size:12.5px;color:var(--muted);margin:12px 0 6px;';
+      root.appendChild(smartHead);
+      const smartWrap = document.createElement('div');
+      smartWrap.className = 'pl-cards';
+      SMART_DEFS.forEach(sd => {
+        const tracks = smartTracks(sd.kind);
+        const c = document.createElement('div');
+        c.className = 'pl-card';
+        c.innerHTML = '<div class="pl-cover"><span>' + sd.icon + '</span></div><div class="pl-name">' + sd.name + '</div><div class="pl-count">' + tracks.length + ' 首 · <span class="pl-load">点开…</span></div>';
+        c.onclick = () => { if (!tracks.length) { toast('这里还没有内容，多听几首就有了', 'err'); return; } S.myOpenPl = { name: sd.name, tracks: tracks, smart: true }; render(); };
+        smartWrap.appendChild(c);
+      });
+      root.appendChild(smartWrap);
+    }
+    if (S.myPlaylists.length) {
+      const cards = document.createElement('div');
+      cards.className = 'pl-cards';
+      S.myPlaylists.forEach(pl => {
+        const c = document.createElement('div');
+        c.className = 'pl-card' + (S.myOpenPl && S.myOpenPl.id === pl.id ? ' active' : '');
+        c.innerHTML = `
+          <div class="pl-cover">${pl.cover ? `<img src="${esc(pl.cover)}" onerror="this.style.visibility='hidden'">` : (pl.tracks.length && coverOf(pl.tracks[0]) ? `<img src="${esc(coverOf(pl.tracks[0]).replace('100x100', '200x200'))}" onerror="this.style.visibility='hidden'">` : '<span></span>')}</div>
+          <div class="pl-name">${esc(pl.name)}</div>
+          <div class="pl-count">${pl.tracks.length} 首 · <span class="pl-load">点开…</span></div>
+          <button class="pl-menu" title="歌单操作">⋯</button>`;
+        c.onclick = () => { S.myOpenPl = pl; render(); };
+        // —— 歌单管理菜单（2026-10-25）：重命名 / 清空 / 删除（二次点击确认）——
+        c.querySelector('.pl-menu').onclick = (e) => {
+          e.stopPropagation();
+          const oldM = c.querySelector('.pl-menu-m');
+          if (oldM) { oldM.remove(); return; }
+          const m = document.createElement('div');
+          m.className = 'pl-menu-m';
+          m.innerHTML = '<button data-a="cov">🖼 更换封面</button><button data-a="ren">✏ 重命名</button><button data-a="clr">🗑 清空歌曲</button><button data-a="del">🗑 删除歌单</button>';
+          c.appendChild(m);
+          const dismiss = () => m.remove();
+          document.addEventListener('click', dismiss, { once: true });
+          const arm = (btn, label, fn) => {
+            btn.onclick = (ev) => {
+              ev.stopPropagation();
+              if (btn.dataset.armed) { dismiss(); fn(); return; }
+              btn.dataset.armed = '1';
+              btn.textContent = '再点一次确认';
+              btn.classList.add('danger');
+              setTimeout(() => { btn.textContent = label; btn.dataset.armed = ''; btn.classList.remove('danger'); }, 2500);
+            };
+          };
+          m.querySelector('[data-a="ren"]').onclick = (ev) => {
+            ev.stopPropagation();
+            dismiss();
+            const nm = c.querySelector('.pl-name');
+            nm.innerHTML = '<input class="pl-rename" value="' + esc(pl.name) + '" spellcheck="false">';
+            const inp = nm.querySelector('input');
+            inp.focus(); inp.select();
+            let done = false;
+            const finish = (save) => {
+              if (done) return; done = true;
+              const v = inp.value.trim();
+              if (save && v) pl.name = v;
+              persistMyPl(); render();
+            };
+            inp.onkeydown = (ev2) => { if (ev2.key === 'Enter') finish(true); if (ev2.key === 'Escape') finish(false); };
+            inp.onblur = () => finish(true);
+          };
+          m.querySelector('[data-a="cov"]').onclick = async (ev) => {
+            ev.stopPropagation();
+            dismiss();
+            if (!window.desktop || !window.desktop.pickImage) { toast('更换封面需要桌面版', 'err'); return; }
+            try {
+              const r = await window.desktop.pickImage();
+              if (!r || !r.ok) { if (r && r.err) toast(r.err, 'err'); return; }
+              pl.cover = r.dataUrl;
+              persistMyPl(); render();
+              toast('封面已更新');
+            } catch (err) { toast('选择封面失败：' + err.message, 'err'); }
+          };
+          arm(m.querySelector('[data-a="clr"]'), '🗑 清空歌曲', () => {
+            pl.tracks = []; persistMyPl(); render();
+            toast('已清空歌单「' + pl.name + '」');
+          });
+          arm(m.querySelector('[data-a="del"]'), '删除歌单', () => {
+            S.myPlaylists = S.myPlaylists.filter(x => x.id !== pl.id);
+            if (S.myOpenPl && S.myOpenPl.id === pl.id) S.myOpenPl = null;
+            persistMyPl(); render();
+            toast('已删除歌单「' + pl.name + '」');
+          });
+        };
+        cards.appendChild(c);
+      });
+      root.appendChild(cards);
+    }
+    if (S.myOpenPl) {
+      const back = document.createElement('button');
+      back.className = 'more-btn pl-import-btn';
+      back.textContent = '← 返回我的歌单';
+      back.onclick = () => { S.myOpenPl = null; render(); };
+      root.appendChild(back);
+      // 导出按钮（我的歌单）
+      if (S.myOpenPl && S.myOpenPl.tracks.length) {
+        root.appendChild(plExportRow(S.myOpenPl, S.myOpenPl.name || 'myplaylist'));
+      }
+      if (S.myOpenPl && S.myOpenPl.tracks.length) {
+        root.appendChild(listHead());
+        const list = document.createElement('div');
+        list.className = 'list';
+        list.innerHTML = S.myOpenPl.tracks.map((t, i) => rowHTML(t, i)).join('');
+        wireList(list, S.myOpenPl.tracks);
+        root.appendChild(list);
+        curList = S.myOpenPl.tracks;
+      }
+    } else if (!S.myPlaylists.length) {
+      showEmpty('🗂', '还没有自建歌单<br>点上方「＋ 新建歌单」创建，或在歌曲行点 ＋ 加入');
+    }
+  }
+
+  function renderStats() {
+    $('#viewTitle').textContent = '使用统计';
+    $('#viewSub').textContent = '';
+    const statsData = getStats();
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:16px;padding:8px 0;max-width:640px;';
+    // 概览卡片
+    const summary = document.createElement('div');
+    summary.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:12px;';
+    const summaryItems = [
+      { label: '本地歌曲', value: statsData.localCount, icon: '💿' },
+      { label: '在线收藏', value: statsData.favCount, icon: '❤️' },
+      { label: '播放历史', value: statsData.historyCount, icon: '🕘' },
+    ];
+    summaryItems.forEach(item => {
+      const card = document.createElement('div');
+      card.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center;';
+      card.innerHTML = `<div style="font-size:24px;margin-bottom:6px">${item.icon}</div><div style="font-size:22px;font-weight:700">${item.value}</div><div style="font-size:12px;color:var(--muted);margin-top:4px">${item.label}</div>`;
+      summary.appendChild(card);
+    });
+    wrap.appendChild(summary);
+    // 听歌报告（2026-12-18）：按天聚合数据 → 周/年报分享长图
+    const rptRow = document.createElement('div');
+    rptRow.style.cssText = 'display:flex;gap:10px;align-items:center;';
+    const rptBtn = document.createElement('button');
+    rptBtn.className = 'more-btn';
+    rptBtn.textContent = '📊 生成听歌报告';
+    rptBtn.style.cssText = 'padding:10px 22px;font-size:13px;';
+    rptBtn.onclick = () => openReport('week');
+    rptRow.appendChild(rptBtn);
+    wrap.appendChild(rptRow);
+    // —— 本周（近 7 天）统计卡（2026-12-07）：播放次数 / 时长 / 歌曲 TOP / 艺人 TOP ——
+    {
+      const wk = statsData.week || { plays: 0, ms: 0, songs: [], artists: [] };
+      const weekCard = document.createElement('div');
+      weekCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
+      weekCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">📅 本周（近 7 天）'
+        + '<span style="font-weight:400;font-size:12px;color:var(--muted);margin-left:8px">基于最近 100 条播放记录估算</span></h3>';
+      const wkHead = document.createElement('div');
+      wkHead.style.cssText = 'display:flex;gap:12px;margin-bottom:12px;';
+      wkHead.innerHTML =
+        '<div style="flex:1;padding:10px;background:rgba(255,255,255,.03);border-radius:8px;text-align:center"><div style="font-size:20px;font-weight:700">' + wk.plays + '</div><div style="font-size:12px;color:var(--muted);margin-top:2px">播放次数</div></div>'
+        + '<div style="flex:1;padding:10px;background:rgba(255,255,255,.03);border-radius:8px;text-align:center"><div style="font-size:20px;font-weight:700">' + fmt(wk.ms / 1000) + '</div><div style="font-size:12px;color:var(--muted);margin-top:2px">收听时长</div></div>';
+      weekCard.appendChild(wkHead);
+      if (wk.songs.length) {
+        const s = document.createElement('div');
+        s.style.cssText = 'display:flex;flex-direction:column;gap:6px;font-size:13px;';
+        s.innerHTML = '<div style="font-size:13px;font-weight:600;margin-top:4px">🔥 本周歌曲 TOP</div>'
+          + wk.songs.map((it, idx) => '<div style="display:flex;gap:10px;align-items:center;padding:2px 0"><span style="width:20px;text-align:center;color:' + (idx < 3 ? 'var(--text)' : 'var(--muted)') + '">' + (idx + 1) + '</span><span style="flex:1">' + esc(it.name) + '</span><b style="color:var(--accent)">' + it.count + '</b></div>').join('');
+        weekCard.appendChild(s);
+      }
+      if (wk.artists.length) {
+        const a = document.createElement('div');
+        a.style.cssText = 'display:flex;flex-direction:column;gap:6px;font-size:13px;';
+        a.innerHTML = '<div style="font-size:13px;font-weight:600;margin-top:8px">🎤 本周艺人 TOP</div>'
+          + wk.artists.map((it, idx) => '<div style="display:flex;gap:10px;align-items:center;padding:2px 0"><span style="width:20px;text-align:center;color:var(--muted)">' + (idx + 1) + '</span><span style="flex:1">' + esc(it.name) + '</span><b style="color:#7B5CFF">' + it.count + '</b></div>').join('');
+        weekCard.appendChild(a);
+      }
+      if (!wk.plays) weekCard.appendChild(Object.assign(document.createElement('div'), { textContent: '本周还没有播放记录', style: 'font-size:13px;color:var(--muted)' }));
+      wrap.appendChild(weekCard);
+    }
+    // 导出按钮
+    const exportRow = document.createElement('div');
+    exportRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0;';
+    const exportBtn = document.createElement('button');
+    exportBtn.className = 'more-btn';
+    exportBtn.textContent = '📊 导出统计';
+    exportBtn.onclick = () => exportStats();
+    exportRow.appendChild(exportBtn);
+    wrap.appendChild(exportRow);
+    // 播放次数 Top 5
+    if (statsData.playCounts.length) {
+      const topSection = document.createElement('div');
+      topSection.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
+      topSection.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">🔥 播放次数 TOP 5</h3>';
+      const topList = document.createElement('div');
+      topList.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      statsData.playCounts.slice(0, 5).forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;';
+        row.innerHTML = `<span style="font-size:14px;color:${idx<3?'var(--text)':'var(--muted)'};width:24px;text-align:center">${idx+1}</span><span style="flex:1">${esc(item.name)}</span><span style="font-weight:600;color:var(--accent)">${item.count}</span>`;
+        topList.appendChild(row);
+      });
+      topSection.appendChild(topList);
+      wrap.appendChild(topSection);
+    }
+    // 艺人 Top 5
+    if (statsData.artistCounts.length) {
+      const artistSection = document.createElement('div');
+      artistSection.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
+      artistSection.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">🎤 收听艺人 TOP 5</h3>';
+      const artistList = document.createElement('div');
+      artistList.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      statsData.artistCounts.slice(0, 5).forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;';
+        row.innerHTML = `<span style="font-size:14px;color:var(--muted);width:24px;text-align:center">${idx+1}</span><span style="flex:1">${esc(item.name)}</span><span style="font-weight:600;color:#7B5CFF">${item.count}</span>`;
+        artistList.appendChild(row);
+      });
+      artistSection.appendChild(artistList);
+      wrap.appendChild(artistSection);
+    }
+    // 本地音乐统计
+    if (statsData.localStats) {
+      const localStats = document.createElement('div');
+      localStats.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:16px;';
+      localStats.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">💾 本地音乐统计</h3>';
+      const statsGrid = document.createElement('div');
+      statsGrid.style.cssText = 'display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:13px;';
+      statsGrid.innerHTML = `
+        <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📁 文件夹：${statsData.localStats.folders}</div>
+        <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📦 总大小：${statsData.localStats.totalSize}</div>
+        <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">📊 格式分布：${statsData.localStats.formats}</div>
+        <div style="padding:8px;background:rgba(255,255,255,.03);border-radius:8px">⏱ 总时长：${statsData.localStats.totalDuration}</div>
+      `;
+      localStats.appendChild(statsGrid);
+      wrap.appendChild(localStats);
+    }
+    root.appendChild(wrap);
+  }
+
+  function renderTimer() {
+    // 睡眠定时（2026-11-15）
+    $('#viewTitle').textContent = '睡眠定时';
+    $('#viewSub').textContent = '';
+    // 创建或复用持久化 timer 容器
+    if (!window._timerContainer) {
+      // === 首次渲染：创建完整持久化 DOM ===
+      window._timerContainer = document.createElement('div');
+      window._timerContainer.style.cssText = 'display:flex;flex-direction:column;gap:16px;max-width:500px;align-items:center;';
+      // 构建 roll 数字柱
+      const rollContainer = document.createElement('div');
+      rollContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;font-size:64px;font-weight:900;letter-spacing:2px;';
+      rollContainer.id = 'rollContainer';
+      const slotDefs = [
+        { type: 'digit', idx: 0 },
+        { type: 'digit', idx: 1 },
+        { type: 'sep' },
+        { type: 'digit', idx: 2 },
+        { type: 'digit', idx: 3 },
+        { type: 'sep' },
+        { type: 'digit', idx: 4 },
+        { type: 'digit', idx: 5 },
+      ];
+      slotDefs.forEach(slot => {
+        if (slot.type === 'sep') {
+          const sep = document.createElement('span');
+          sep.style.cssText = 'font-weight:900;color:var(--muted);margin:0 8px;font-size:inherit;opacity:0.4;';
+          sep.textContent = ':';
+          rollContainer.appendChild(sep);
+        } else {
+          const col = document.createElement('span');
+          col.style.cssText = 'position:relative;width:0.75em;height:1em;overflow:hidden;display:inline-flex;justify-content:center;';
+          col.id = 'rd' + slot.idx;
+          const digitInner = document.createElement('span');
+          digitInner.style.cssText = 'position:absolute;left:0;width:100%;display:flex;flex-direction:column;align-items:center;transition:transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);will-change:transform;';
+          digitInner.className = 'roll-digit';
+          for (let d = 0; d < 10; d++) {
+            const sp = document.createElement('span');
+            sp.style.cssText = 'height:1em;line-height:1;display:block;text-align:center;width:100%;color:var(--accent);';
+            sp.textContent = d;
+            digitInner.appendChild(sp);
+          }
+          col.appendChild(digitInner);
+          rollContainer.appendChild(col);
+        }
+      });
+      window._timerContainer.appendChild(rollContainer);
+      // 描述文字
+      const desc = document.createElement('div');
+      desc.style.cssText = 'color:var(--muted);font-size:13px;text-align:center;margin-top:12px;';
+      desc.id = 'timerDesc';
+      window._timerContainer.appendChild(desc);
+      // 取消按钮
+      const cancelBtn = document.createElement('button');
+      cancelBtn.className = 'more-btn';
+      cancelBtn.id = 'cancelTimer';
+      cancelBtn.textContent = '取消定时';
+      cancelBtn.style.cssText = 'margin-top:16px;';
+      window._timerContainer.appendChild(cancelBtn);
+      // === 早起闹钟（#9，2026-11-21）：每天到点自动开始播放；主进程每 15s 巡检，不受渲染进程节流影响 ===
+      const wakeCard = document.createElement('div');
+      wakeCard.id = 'wakeCard';
+      wakeCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:18px;text-align:center;margin-top:20px;width:100%;';
+      wakeCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">🔔 早起闹钟</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">每天在指定时间自动开始播放（需保持应用开着）</p>';
+      const wakeRow = document.createElement('div');
+      wakeRow.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;';
+      const wakeInput = document.createElement('input');
+      wakeInput.type = 'time';
+      wakeInput.style.cssText = 'background:rgba(255,255,255,.08);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--text);font-size:14px;';
+      const wakeSaveBtn = document.createElement('button');
+      wakeSaveBtn.className = 'more-btn'; wakeSaveBtn.textContent = '设定';
+      const wakeCancelBtn = document.createElement('button');
+      wakeCancelBtn.className = 'more-btn'; wakeCancelBtn.textContent = '取消';
+      wakeRow.appendChild(wakeInput); wakeRow.appendChild(wakeSaveBtn); wakeRow.appendChild(wakeCancelBtn);
+      wakeCard.appendChild(wakeRow);
+      const wakeStatus = document.createElement('div');
+      wakeStatus.id = 'wakeStatus';
+      wakeStatus.style.cssText = 'margin-top:12px;font-size:13px;color:var(--muted);';
+      wakeCard.appendChild(wakeStatus);
+      window._timerContainer.appendChild(wakeCard);
+      function renderWakeStatus() {
+        const v = localStorage.getItem('mh_wake');
+        wakeStatus.textContent = v ? '✅ 已设定：每天 ' + v + ' 开始播放' : '未设定';
+      }
+      wakeSaveBtn.onclick = () => {
+        const v = wakeInput.value;
+        if (!/^\d{2}:\d{2}$/.test(v)) { toast('请先选择时间', 'err'); return; }
+        localStorage.setItem('mh_wake', v);
+        if (window.desktop.armWake) window.desktop.armWake(v);
+        toast('⏰ 已设定早起闹钟：每天 ' + v + ' 开始播放');
+        renderWakeStatus();
+      };
+      wakeCancelBtn.onclick = () => {
+        localStorage.removeItem('mh_wake');
+        if (window.desktop.disarmWake) window.desktop.disarmWake();
+        toast('已取消早起闹钟');
+        renderWakeStatus();
+      };
+      renderWakeStatus();
+      // === 登录态直传（B2，2026-12-19）：导出 JSON（QQ+网易云 cookie）→ 手机 SAF 导入；2027-01-01 桌面端也支持导入 ===
+      const mkLoginCard = (title, desc, btnLabel, fn) => {
+        const lsCard = document.createElement('div');
+        lsCard.id = 'loginStateCard';
+        lsCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:18px;text-align:center;margin-top:20px;';
+        lsCard.innerHTML = '<h3 style="margin:0 0 8px;font-size:15px">' + title + '</h3><p style="font-size:13px;color:var(--muted);margin-bottom:14px">' + desc + '</p>';
+        const lsBtn = document.createElement('button');
+        lsBtn.className = 'more-btn'; lsBtn.textContent = btnLabel;
+        lsBtn.onclick = fn;
+        lsCard.appendChild(lsBtn);
+        return lsCard;
+      };
+      if (window._timerContainer && window.desktop.exportLoginState) {
+        window._timerContainer.appendChild(mkLoginCard('📤 导出登录态', '把电脑上的 QQ 音乐 / 网易云登录态导出为 JSON 文件，传到手机后在手机版「导入登录态」使用，免去重复登录。', '导出…', async () => {
+          try {
+            const st = await window.desktop.exportLoginState();
+            if (!st || (!st.qq && !st.ne)) { toast('电脑上还没有登录任何账号', 'err'); return; }
+            const wr = await window.desktop.saveLoginStateFile(JSON.stringify(st));
+            if (wr && wr.ok) toast('✅ 登录态已导出');
+            else if (!wr || !wr.cancelled) toast('导出失败：' + ((wr && wr.err) || '未知错误'), 'err');
+          } catch (e) { toast('导出失败：' + (e && e.message || e), 'err'); }
+        }));
+      }
+      if (window._timerContainer && window.desktop.importLoginState) {
+        window._timerContainer.appendChild(mkLoginCard('📥 导入登录态', '选择另一台电脑（或手机版）「导出登录态」生成的 JSON 文件，把 QQ 音乐 / 网易云 cookie 写回本机，免重复扫码。', '选择文件…', async () => {
+          try {
+            const r = await window.desktop.importLoginState();
+            if (!r) return;                                  // 用户取消 → 静默
+            if (!r.ok) { toast('导入失败：' + (r.err || '文件无法解析'), 'err'); return; }
+            const parts = [];
+            if (r.qq) parts.push('QQ 音乐');
+            if (r.ne) parts.push('网易云');
+            toast(parts.length ? '✅ 已导入 ' + parts.join(' + ') + ' 登录态' : '⚠️ 文件里没有可导入的登录态', parts.length ? '' : 'err');
+          } catch (e) { toast('导入失败：' + (e && e.message || e), 'err'); }
+        }));
+      }
+      // 初始化所有数字柱归位 0
+      for (let i = 0; i < 6; i++) {
+        const el = document.getElementById('rd' + i);
+        if (el) el.querySelector('.roll-digit').style.transform = 'translateY(0)';
+      }
+      // 选择时长界面（初始状态）
+      const selCard = document.createElement('div');
+      selCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:20px;text-align:center;display:none;';
+      selCard.id = 'timerSelCard';
+      selCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">⏰ 定时关闭音乐</h3><p style="font-size:13px;color:var(--muted);margin-bottom:16px">音乐将在选定时间后自动停止播放</p>';
+      const presets = [15, 30, 45, 60, 90, 120];
+      const presetRow = document.createElement('div');
+      presetRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:16px;';
+      presets.forEach(min => {
+        const btn = document.createElement('button');
+        btn.className = 'more-btn';
+        btn.textContent = min + ' 分钟';
+        btn.onclick = () => startTimer(min * 60);
+        presetRow.appendChild(btn);
+      });
+      selCard.appendChild(presetRow);
+      // 自定义时间
+      const customRow = document.createElement('div');
+      customRow.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;';
+      const minInput = document.createElement('input');
+      minInput.type = 'number'; minInput.min = '1'; minInput.max = '480';
+      minInput.style.cssText = 'width:80px;background:rgba(255,255,255,.08);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--text);font-size:14px;';
+      minInput.placeholder = '分钟';
+      const customBtn = document.createElement('button');
+      customBtn.className = 'more-btn';
+      customBtn.textContent = '设定';
+      customBtn.onclick = () => {
+        const m = parseInt(minInput.value);
+        if (m && m > 0 && m <= 480) startTimer(m * 60);
+      };
+      customRow.appendChild(minInput);
+      customRow.appendChild(customBtn);
+      selCard.appendChild(customRow);
+      // 播完即停（2026-12-18）：睡眠定时变体——不定点硬切，当前曲播完即停
+      const stopRow = document.createElement('div');
+      stopRow.style.cssText = 'margin-top:16px;padding-top:14px;border-top:1px solid var(--border);';
+      const stopBtn = document.createElement('button');
+      stopBtn.className = 'more-btn'; stopBtn.id = 'stopAfterBtn';
+      const stopStatus = document.createElement('div');
+      stopStatus.id = 'stopAfterStatus';
+      stopStatus.style.cssText = 'margin-top:8px;font-size:12px;color:var(--muted);';
+      const renderStopAfter = () => {
+        stopBtn.textContent = S.stopAfterCurrent ? '🌙 播完即停（已设定 · 点击取消）' : '🌙 播完即停';
+        stopStatus.textContent = S.stopAfterCurrent ? '当前歌曲播放结束后将自动停止播放' : '适合睡前听：听完当前这首自然停止，不硬切';
+      };
+      stopBtn.onclick = () => {
+        S.stopAfterCurrent = !S.stopAfterCurrent;
+        if (S.stopAfterCurrent && S.timerActive) {
+          S.timerActive = false; S.timerEnd = null;
+          if (_timerInterval) { clearInterval(_timerInterval); _timerInterval = null; }
+          toast('已切换为播完即停（倒计时已取消）');
+        } else {
+          toast(S.stopAfterCurrent ? '🌙 播完即停：当前曲播完后停止' : '已取消播完即停');
+        }
+        renderStopAfter(); render();
+      };
+      stopRow.appendChild(stopBtn); stopRow.appendChild(stopStatus);
+      selCard.appendChild(stopRow);
+      renderStopAfter();
+      window._timerContainer.appendChild(selCard);
+    }
+    // 先挂回 DOM，后续 getElementById 才能命中（render 开头会把容器摘除）
+    if (!root.contains(window._timerContainer)) root.appendChild(window._timerContainer);
+    // 切换显示：计时器 vs 选择界面
+    if (S.timerActive) {
+      const selCard = document.getElementById('timerSelCard');
+      const rollC = document.getElementById('rollContainer');
+      const descEl = document.getElementById('timerDesc');
+      if (selCard) selCard.style.display = 'none';
+      if (rollC) rollC.style.display = 'flex';
+      if (descEl) descEl.style.display = 'block';
+      updateTimerRoll();
+      if (S.timerEnd - Date.now() <= 0) {
+        S.timerActive = false; S.timerEnd = null;
+        persistSession();
+        render();
+        return;
+      }
+    } else {
+      const selCard = document.getElementById('timerSelCard');
+      const rollC = document.getElementById('rollContainer');
+      const descEl = document.getElementById('timerDesc');
+      if (selCard) selCard.style.display = 'block';
+      if (rollC) rollC.style.display = 'none';
+      if (descEl) descEl.style.display = 'none';
+    }
+  }
+
+  function renderExport() {
+    // 导出面板（2026-11-15）
+    $('#viewTitle').textContent = '导出';
+    $('#viewSub').textContent = '';
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:16px;max-width:560px;';
+    // 全局导出
+    const globalCard = document.createElement('div');
+    globalCard.style.cssText = 'background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:20px;';
+    globalCard.innerHTML = '<h3 style="margin:0 0 12px;font-size:15px">📤 全局导出</h3><p style="font-size:13px;color:var(--muted);margin-bottom:16px">导出所有本地数据：收藏、歌单、历史、统计、本地库索引</p>';
+    const globalBtn = document.createElement('button');
+    globalBtn.className = 'more-btn';
+    globalBtn.textContent = '导出完整备份 (JSON)';
+    globalBtn.onclick = () => exportAllData();
+    const restoreBtn = document.createElement('button');
+    restoreBtn.className = 'more-btn';
+    restoreBtn.textContent = '📥 恢复备份 (JSON)';
+    restoreBtn.style.marginLeft = '8px';
+    const restoreInput = document.createElement('input');
+    restoreInput.type = 'file';
+    restoreInput.accept = '.json,application/json';
+    restoreInput.style.display = 'none';
+    restoreInput.onchange = () => {
+      const f = restoreInput.files && restoreInput.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => { try { applyBackup(JSON.parse(rd.result)); } catch (e) { toast('备份文件解析失败：' + e.message, 'err'); } restoreInput.value = ''; };
+      rd.onerror = () => { toast('读取备份文件失败', 'err'); restoreInput.value = ''; };
+      rd.readAsText(f);
+    };
+    restoreBtn.onclick = () => { if (!confirm('恢复备份将覆盖当前的收藏/歌单/历史/统计/评分，确定继续？')) return; restoreInput.click(); };
+    globalCard.appendChild(globalBtn);
+    globalCard.appendChild(restoreBtn);
+    globalCard.appendChild(restoreInput);
+    wrap.appendChild(globalCard);
+    // 导出说明
+    const infoCard = document.createElement('div');
+    infoCard.style.cssText = 'background:rgba(255,255,255,.03);border-radius:12px;padding:16px;font-size:12px;color:var(--muted);line-height:1.6;';
+    infoCard.innerHTML = '<strong>格式说明</strong><br>· JSON：完整结构，可重新导入<br>· CSV：表格格式，Excel/WPS 可直接打开<br>· M3U：标准播放列表格式，支持其他播放器导入';
+    wrap.appendChild(infoCard);
+    root.appendChild(wrap);
+  }
+
+
+  // —— 歌单导出按钮行（网易云/QQ/我的歌单三视图共用，2027-01-01 去重）——
+  function plExportRow(plObj, fileBase) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;';
+    const mk = (label, fn, suffix) => {
+      const b = document.createElement('button');
+      b.className = 'more-btn';
+      b.textContent = '📤 导出为 ' + label;
+      b.onclick = () => fn(plObj, fileBase + '-' + Date.now() + '.' + suffix);
+      return b;
+    };
+    row.appendChild(mk('JSON', exportPlaylistAsJSON, 'json'));
+    row.appendChild(mk('CSV', exportPlaylistAsCSV, 'csv'));
+    row.appendChild(mk('M3U', exportPlaylistAsM3U, 'm3u'));
+    return row;
+  }
+
+  // —— 歌单登录态框（网易云/QQ 歌单视图共用，2027-01-01 去重）——
+  function plAuthBox(o) {
+    const box = document.createElement('div');
+    box.className = 'auth-box';
+    if (o.loggedIn) {
+      box.innerHTML = `
+          <div class="auth-row">
+            <span class="auth-badge on">● ${esc(o.badge)}</span>
+            <button class="auth-btn" id="${o.syncId}">🔄 同步我的歌单</button>
+            <button class="auth-btn ghost" id="${o.logoutId}">退出登录</button>
+          </div>`;
+    } else {
+      box.innerHTML = `
+          <div class="auth-row">
+            <span class="auth-badge">○ 未登录</span>
+            <button class="auth-btn primary" id="${o.loginId}">🔑 ${o.loginLabel}</button>
+          </div>
+          <div class="auth-hint">${o.hint}</div>`;
+    }
+    const lb = box.querySelector('#' + o.loginId);
+    if (lb) lb.onclick = () => o.onLogin(lb);
+    const sb = box.querySelector('#' + o.syncId);
+    if (sb) sb.onclick = o.onSync;
+    const gb = box.querySelector('#' + o.logoutId);
+    if (gb) gb.onclick = o.onLogout;
+    return box;
   }
 
 
   function startTimer(seconds) {
     S.timerEnd = Date.now() + seconds * 1000;
     S.timerActive = true;
-    S.timerNotify = 'stop';
     persistSession();
     startTimerCheck();
     render();
@@ -1953,7 +2090,7 @@
           persistSession();
           render();
         };
-        // ——?批量下载选择模式（2026-10-25）：序号列变勾选框 ——?
+        // —— 批量下载选择模式（2026-10-25）：序号列变勾选框 ——
         if (S.dlSelect) {
           const sel = S.dlSel.has(t);
           rowEl.classList.toggle('sel', sel);
@@ -2020,7 +2157,7 @@
     }
   }
 
-  /* ---------- 当前渲染列表（全部播放用）?---------- */
+  /* ---------- 当前渲染列表（全部播放用）---------- */
   let curList = [];
 
   /* ---------- toast 提示（替代 alert：alert 会阻塞整个渲染器进程）---------- */
@@ -2356,7 +2493,7 @@
     persistSession();
     sendTray();
     notifyTrack();   // 切歌系统通知（#3，2026-11-20）
-    S.abA = S.abB = 0;   // 切歌重置 A-B 循环点（?2026-10-25）
+    S.abA = S.abB = 0;   // 切歌重置 A-B 循环点（2026-10-25）
     document.querySelectorAll('.ab-btn').forEach(b => b.classList.remove('on'));
     $('#npTitle').textContent = t.trackName;
     $('#npArtist').textContent = (t.artistName || '') + (t.collectionName ? ' · ' + t.collectionName : '') || (t.path ? '本地文件' : '');
@@ -2368,7 +2505,7 @@
     render();
     if (isOnline(t)) {
       if (t._resolvedUrl) {
-        // 歌词跟真实音源走（可能是回退后的平台/id?
+        // 歌词跟真实音源走（可能是回退后的平台/id）
         loadLyric(t, t._fallbackId, t._fallbackSrc);
         const fu = await eqRouteFor(t._resolvedUrl);   // 音图已建时在线源转 blob（#5 #6）
         if (S.currentIndex < 0 || !S.queue[S.currentIndex] || tid(S.queue[S.currentIndex]) !== tid(t)) return;
@@ -2397,7 +2534,7 @@
       const finalUrl = await eqRouteFor(r.url);   // 音图已建时在线源转 blob（#5 #6）
       if (S.currentIndex < 0 || !S.queue[S.currentIndex] || tid(S.queue[S.currentIndex]) !== tid(t)) return;
       t._resolvedUrl = finalUrl;
-      // 加载歌词（异步，不阻塞播放）——跟真实音源 id ?
+      // 加载歌词（异步，不阻塞播放）——跟真实音源 id
       loadLyric(t, r.fallback ? r.id : null, r.fallback ? r.src : null);
       audio.src = finalUrl;
       startAudio(t);
@@ -2926,7 +3063,7 @@
     toast(S.xfade ? ('淡入淡出：' + S.xfade + ' 秒') : '淡入淡出：关');
   };
   $('#modeBtn').after(xfadeBtn);
-  // 播放速度（点击切换）?2026-10-21）：1× ，1.25× ，1.5× ，2× ，0.75× ，0.5× 循环
+  // 播放速度（点击切换，2026-10-21）：1× ，1.25× ，1.5× ，2× ，0.75× ，0.5× 循环
   const RATES = [1, 1.25, 1.5, 2, 0.75, 0.5];
   const rateBtn = document.createElement('button');
   rateBtn.className = 'cbtn';
@@ -3422,7 +3559,6 @@
     let lrc = null;
     const effId = fbId || t.onlineId;
     const effSrc = fbSrc || t.source;
-    console.log('[lyric] loadLyric called, track:', t.trackName, 'id:', effId, 'src:', effSrc);
     if (isOnline(t)) {
       try {
         if (effSrc === 'qq') {
@@ -3436,17 +3572,11 @@
           lrc = l;
           lyricTrans = tr ? parseLrc(tr) : [];
         }
-        console.log('[lyric] lyric returned:', typeof lrc, lrc ? 'length=' + lrc.length : 'null');
-      } catch (e) {
-        console.log('[lyric] error calling lyric:', e);
-      }
+      } catch { /* 歌词接口失败：lrc 保持 null */ }
     } else if (t.path && isDesktop) {
       try {
-        console.log('[lyric] calling window.desktop.readLrc with path:', t.path);
         lrc = await window.desktop.readLrc(t.path);
-        console.log('[lyric] readLrc returned:', typeof lrc, lrc ? 'length=' + lrc.length : 'null');
-      } catch (e) {
-        console.log('[lyric] readLrc failed:', e.message);
+      } catch {
         lrc = null;
       }
       // 兜底：本地无 .lrc → 按"歌名 歌手"在线搜索歌词（2026-12-06，移植安卓端）
@@ -3454,7 +3584,6 @@
         try {
           const q = [t.trackName, t.artistName].filter(x => x && String(x).trim()).join(' ').trim();
           if (q) {
-            console.log('[lyric] no local lrc, fallback search:', q);
             const res = await window.desktop.netSearch(q, 1, 20);
             const list = (res && res.tracks) || [];
             let best = null;
@@ -3473,17 +3602,12 @@
               lrc = l;
               lyricTrans = tr ? parseLrc(tr) : [];
               if (lrc) lyricCacheSet(t, { lrc: lrc, tlyric: tr || '' });   // 缓存（2026-12-16）：下次不再重搜
-              console.log('[lyric] fallback lyric from', best.onlineId, lrc ? 'ok' : 'null');
             }
           }
-        } catch (e) { console.log('[lyric] fallback failed', e.message); }
+        } catch {}
       }
     }
     lyricLines = parseLrc(lrc);
-    console.log('[lyric] parseLrc result lines:', lyricLines.length);
-    if (lyricLines.length > 0) {
-      console.log('[lyric] first parsed line:', JSON.stringify(lyricLines[0]));
-    }
     renderLyric();
   }
 
@@ -4596,6 +4720,19 @@
     dbg: () => ({ pool: lfParts.length, live: lfParts.filter(p => !p.dead).length, anchor: lfAnchor, trans: !!lfTrans, glyphOn: lfGlyphOn, hasCur: !!lyricFullBody.querySelector('.lyric-line.cur') }),
   };
 
+window.__loadAndPlay = async (t) => loadAndPlay(t);   // 调试钩子（E2E 验证用，2027-01-01 恢复）
+window.__skipTest = { S, skipFailedTrack };   // 调试钩子（自动跳过，E2E 验证用，2027-01-01 恢复）
+window.__e2eSetLib = async (dir) => {   // 调试钩子（E2E 验证用，2027-01-01 恢复）：把指定目录设为本地库
+  if (!window.desktop || !window.desktop.rescanFolder) throw new Error('需要桌面环境');
+  const res = await window.desktop.rescanFolder(dir);
+  if (!res) throw new Error('扫描失败: ' + dir);
+  S.libDir = res.dir;
+  S.library = res.tracks;
+  const badge = $('#libBadge'); if (badge) badge.textContent = res.tracks.length;
+  return res.tracks.length;
+};
+window.__parsePlFile = parsePlaylistFile;   // 调试钩子（E2E 歌单文件解析，2027-01-01）
+
   /* 舞台歌词输出（2026-12-20）：?stage=1 第二屏全屏歌词窗——静音、时间轴/歌词由主窗 IPC 推送 */
   const STAGE_MODE = new URLSearchParams(location.search).get('stage') === '1';
   if (STAGE_MODE) {
@@ -4612,7 +4749,7 @@
     lyricFullEl.classList.add('show');
     applyLfMode();
     lfParticlesStart();
-    window.desktop && window.desktop.onStageState && window.desktop.onStageState((st) => {
+  window.desktop && window.desktop.onStageState && window.desktop.onStageState((st) => {
       if (!st) return;
       stagePlaying = !!st.playing;
       stageT = st.t;
@@ -4629,8 +4766,11 @@
       highlightLyricFull();
     });
   } else if (window.desktop && window.desktop.stageSend) {
-    // 主窗：250ms 推送播放状态+歌词给舞台窗
+    // 主窗：250ms 推送播放状态+歌词给舞台窗（仅舞台窗打开时推送，2027-01-01 门控）
+    let stageWinOpen = false;
+    if (window.desktop.onStageOpen) window.desktop.onStageOpen((v) => { stageWinOpen = v; });
     setInterval(() => {
+      if (!stageWinOpen) return;
       const t = S.queue[S.currentIndex] || {};
       window.desktop.stageSend({
         t: audio.currentTime, playing: !audio.paused,
@@ -4711,7 +4851,7 @@
   const PAGE_SIZE = 50;
   let src = localStorage.getItem('mh_src') || 'ne';   // 'ne' 网易云 | 'qq' QQ 音乐
   function setSrc(s) {
-    src = (s === 'qq') ? s : 'ne';
+    src = (s === 'qq' || s === 'all') ? s : 'ne';   // 'all' = 全源（2027-01-01）
     localStorage.setItem('mh_src', src);
     document.querySelectorAll('.src-btn').forEach(b => b.classList.toggle('active', b.dataset.src === src));
   }
@@ -4833,7 +4973,6 @@
     $('#searchInput').value = q;
     if (!loadMore) { S.page = 1; S.total = 0; }
     S.lastQuery = q;
-    localStorage.setItem('mh_lastq', q);
     if (!loadMore) {   // 记录最近搜索（2026-10-25）
       S.recent = [q, ...S.recent.filter(x => x !== q)].slice(0, 8);
       try { localStorage.setItem('mh_recent', JSON.stringify(S.recent)); } catch {}
@@ -4846,6 +4985,21 @@
     S._searching = !loadMore;
     if (!loadMore) { root.innerHTML = ''; $('#emptyBox').style.display = 'none'; S.results = []; }
     try {
+      if (src === 'all' && !loadMore) {
+        // 全源搜索（2027-01-01）：网易云 + QQ 首页并发，合并去重（QQ 在前）；播放各走酷我解析
+        const [neR, qqR] = await Promise.all([
+          window.desktop.netSearch(q, 1, PAGE_SIZE).catch(() => ({ tracks: [], total: 0 })),
+          window.desktop.qqSearch(q, 1).catch(() => ({ tracks: [], total: 0 })),
+        ]);
+        if (my !== _searchSeq) return;
+        S.artists = [];
+        const seenAll = new Set();
+        const merged = [];
+        for (const t of [...(qqR.tracks || []), ...(neR.tracks || [])]) { const k = tid(t); if (!seenAll.has(k)) { seenAll.add(k); merged.push(t); } }
+        S.results = merged;
+        S.total = (qqR.total || 0) + (neR.total || 0);
+        S.hasMore = false; S.page = 1;
+      } else {
       const artistP = (src === 'ne' && !loadMore && window.desktop.netArtists)
         ? window.desktop.netArtists(q, 8).catch(() => ({ artists: [], total: 0 }))
         : null;
@@ -4859,9 +5013,10 @@
       if (!loadMore) S.total = total;
       const seen = new Set(S.results.map(t => tid(t)));
       tracks.forEach(t => { if (!seen.has(tid(t))) { S.results.push(t); seen.add(tid(t)); } });
-      // 网易云歌单 total 是真实总数；QQ 接口无总数，按「满页且有更多」判断
-      S.hasMore = (src === 'qq') ? (tracks.length >= PAGE_SIZE) : (S.results.length < total && tracks.length > 0);
+      // hasMore：网易云/QQ 都有真实总数（QQ totalnum 2026-12-07 已修）
+      S.hasMore = S.results.length < total && tracks.length > 0;
       if (S.hasMore) S.page++;
+      }
     } catch (e) {
       console.log('[search] failed:', e.message);
       if (my !== _searchSeq) return;   // 旧请求失败不清空新结果（2026-12-26 审计）
@@ -4951,7 +5106,7 @@
     } catch { if (my === sugSeq) hideSug(); }
   }
 
-  // 快捷键：空格播放/暂停，Ctrl+←/→，F5/F6 切歌（避免和输入框冲突；F5 被拦截，不会刷新页面）?
+  // 快捷键：空格播放/暂停，Ctrl+←/→，F5/F6 切歌（避免和输入框冲突；F5 被拦截，不会刷新页面）
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
@@ -5033,9 +5188,9 @@
       left -= 1;
       if (left <= 0) { qrCountdown.textContent = '码已到期，点「换一张新码」或直接等新码'; return; }
       if (left <= 15) qrCountdown.textContent = left + ' 秒后到期（快扫！）';
-      else qrCountdown.textContent = '，' + left + ' 秒后到期';
+      else qrCountdown.textContent = left + ' 秒后到期';
     };
-    qrCountdown.textContent = '，' + sec + ' 秒后到期';
+    qrCountdown.textContent = sec + ' 秒后到期';
     qrCountdownTimer = setInterval(tick, 1000);
   };
   const closeQr = () => { stopQrCountdown(); qrModal.classList.remove('show'); qrErr.style.display = 'none'; qrImgWrap.innerHTML = '<span class="qr-pending">二维码加载中…</span>'; };
@@ -5056,8 +5211,8 @@
     if (window.desktop.onQrImage) window.desktop.onQrImage((data) => {
       qrModal.classList.add('show');
       qrErr.style.display = 'none';
-      qrImgWrap.style.opacity = '1'; // ，新码到达：恢复完整显示（可能刚从死帧压暗状态恢复）
-      // 标题/提示必须跟着实际收到的码走（防触发路径不同导致标题与码不匹配）?
+      qrImgWrap.style.opacity = '1'; // 新码到达：恢复完整显示（可能刚从死帧压暗状态恢复）
+      // 标题/提示必须跟着实际收到的码走（防触发路径不同导致标题与码不匹配）
       qrSource = data.qq ? 'qq' : 'ne';
       const t = $('#qrTitle'), tip = $('#qrTip');
       if (data.qq) {
@@ -5082,15 +5237,11 @@
       qrErr.style.display = 'block';
       qrImgWrap.style.opacity = '0.3'; // 错误（换码/过期）时压暗旧图：防止扫到已失效的死码
     });
-    if (window.desktop.onQrRestore) window.desktop.onQrRestore(() => {
-      qrImgWrap.style.opacity = '1'; // ，帧回到活码状态：恢复显示
-      qrErr.style.display = 'none';
-    });
     if (window.desktop.onQrState) window.desktop.onQrState((state) => {
       const el = $('#qrState');
       if (!el) return;
       if (state === 'scanned' || state === 'confirm') stopQrCountdown();
-      if (state === 'scanned') el.textContent = '，已扫码，现在请在手机 QQ 里点「确认登录」';
+      if (state === 'scanned') el.textContent = '已扫码，现在请在手机 QQ 里点「确认登录」';
       else if (state === 'confirm') el.textContent = '⏳ 正在确认登录，请稍候…';
       else if (state === 'expired') el.textContent = '⚠ 二维码已过期，正在获取新码…';
       else el.textContent = '';
@@ -5143,7 +5294,7 @@
       }
     } catch { if (span) span.textContent = '加载失败'; }
   }
-  // ——?QQ 音乐歌单同步 ——?
+  // —— QQ 音乐歌单同步 ——
   async function doQQSync() {
     const btn = document.querySelector('#qqSyncBtn');
     if (btn) { btn.textContent = '…同步中'; btn.disabled = true; }
